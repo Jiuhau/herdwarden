@@ -45,7 +45,7 @@ import { relayPlan, reminder } from './lib/quota-relay.mjs';
 import { lastEvent } from './lib/patrol-records.mjs';
 import { sessionTitle, titledName } from './lib/session-title.mjs';
 import titleSignal from './bin/window-title-signal.cjs';
-import { bandOf, bucketOf, claimHook, hooked, hookBucket, hookStateFile, recordUsage, settingsOf, WINDOW_POLICY } from '../scheduler/lib/context.mjs';
+import { reminderSettings, bandOf, bucketOf, claimHook, hooked, hookBucket, hookStateFile, recordUsage, settingsOf, WINDOW_POLICY } from '../scheduler/lib/context.mjs';
 import { promptPane } from './core/program-text.mjs';
 import { switchOn } from '../scheduler/lib/switches.mjs';
 import { vmReady, waitLines } from '../scheduler/lib/line.mjs';
@@ -163,6 +163,7 @@ export async function patrol(d) {
     const state = store.read();
     const mode = () => (d.sending() ? 'send' : 'record'); // 每次现看，开关马上生效
     const write = (row) => store.log({ t: d.now(), mode: mode(), ...row });
+    const limits = reminderSettings(message => write({ kind: 'warning', what: 'context', message }));
     if (!state.since) { state.since = d.now(); write({ kind: 'start' }); }
     // 出错时带上是哪条 Herdr 命令；连着超时的次数用来判断它是不是没回应了
     let silent = 0;
@@ -194,7 +195,7 @@ export async function patrol(d) {
       const at = { step: 'record' };
       // 同一会话开在两个面板里认不准是哪个，都不动
       const twins = window.sessionId && all.filter((x) => x.window.client === window.client && x.window.sessionId === window.sessionId).length > 1;
-      try { await visit({ d: { ...d, herdr, quotaSlot }, state, store, counts, write, mode, agent, window, twins, at }); }
+      try { await visit({ d: { ...d, herdr, quotaSlot, limits }, state, store, counts, write, mode, agent, window, twins, at }); }
       catch (e) { failed(e, at.step, { client: window.client, session: window.sessionId, pane: window.paneId }); }
       store.write(state);
       if (silent >= LIMITS.silentStop) {
@@ -392,7 +393,12 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
     }
     const capabilities = d.data.clients.find((c) => c.id === client)?.capabilities ?? {};
     const set = settingsOf(client, usage.file);
-    const band = bandOf({ client, ...set, window: usage.window }, capabilities);
+    const band = bandOf({ client, ...set, window: usage.window }, capabilities, d.limits);
+    const bandKey = `${band.first}/${band.step}`;
+    if (st.bandKey && st.bandKey !== bandKey) {
+      st.epoch++; delete st.detected; delete st.handled;
+    }
+    st.bandKey = bandKey;
     const bucket = bucketOf(usage.used, band);
     if (bucket < 0) { // 压缩后回到线下：下次越线重新提醒
       if (st.detected !== undefined) { st.epoch++; delete st.detected; delete st.handled; }
@@ -414,7 +420,7 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
     const channel = mode();
     const said = st.handled[channel] ?? -1;
     if (bucket <= said) return false;
-    if (said >= 0 && Number.isFinite(st.handledUsed[channel]) && usage.used < st.handledUsed[channel] + band.step) return false;
+    if (Number.isFinite(st.handledUsed[channel]) && usage.used < st.handledUsed[channel] + band.step) return false;
     if (hook >= bucket) {
       st.handled[channel] = bucket;
       st.handledUsed[channel] = Math.max(st.handledUsed[channel] ?? 0, usage.used);

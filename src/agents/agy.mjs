@@ -129,7 +129,7 @@ export default {
   context: {
     hookConfig: ['config', 'hooks.json'],
     usage, file: database,
-    band: (window) => ((window || UNKNOWN_WINDOW) <= SHORT_WINDOW ? { first: 350_000, step: 80_000 } : null),
+    band: (window) => ((window || UNKNOWN_WINDOW) <= SHORT_WINDOW ? { first: 300_000, step: 80_000 } : null),
     // 状态栏脚本不分账号，记录统一写在默认号目录
     hookFile: ({ data, registry, sessionId }) => path.join(registry.agyCacheDir({ registry: data }), `ctx-watch-${sessionId}.json`),
     claim: ({ bucket, used, window, model, at }) => ({ bucket, ctx: used, win: window || UNKNOWN_WINDOW, model, ts: at }),

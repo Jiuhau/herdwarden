@@ -22,7 +22,7 @@ import { judge, PROTOCOL } from './judge.mjs';
 import { CAUSES, EXTERNAL, VERDICTS, WHYS, outcomeFacts, outcomeList, outcomeStats, reworksOf } from './outcomes.mjs';
 import { Line, lineBlocked, lineOf, vmReady } from './line.mjs';
 import { REASON, Store, statusOf } from './store.mjs';
-import { bandOf, bucketOf, claimHook, hookBucket, hooked, recordUsage, redlineNotice, startNotice, cleanupNotice } from './context.mjs';
+import { reminderSettings, bandOf, bucketOf, claimHook, hookBucket, hooked, recordUsage, redlineNotice, startNotice, cleanupNotice } from './context.mjs';
 import { switchOn } from './switches.mjs';
 import { agreeCommand, heldClients } from '../../src/multi-account.mjs';
 import { avoided, suggested, wasteNote } from '../../src/selection.mjs';
@@ -1132,9 +1132,9 @@ export class Scheduler {
     const record = recordUsage(ctx), engine = snap?.lastUsage?.contextWindowUsedTokens;
     // 会话记录和各家钩子是同一个口径，读不到才用底座报的
     const now = record ?? (engine > 0 ? { used: engine, window: snap.lastUsage.contextWindowMaxTokens } : null);
-    const band = bandOf({ client: task.client, model: task.model, effort: task.effort, window: now?.window }, data.clients.find((c) => c.id === task.client)?.capabilities);
+    const band = bandOf({ client: task.client, model: task.model, effort: task.effort, window: now?.window }, data.clients.find((c) => c.id === task.client)?.capabilities, reminderSettings(this.log, this.env));
     const row = this.store.lastEvent(task.id, 'context-line'), set = row ? JSON.parse(row.data) : null;
-    return { ctx, now, record: record?.used ?? null, engine: engine ?? null, band, line: set?.agent === task.agent_id ? { ...band, first: set.first } : band };
+    return { ctx, now, record: record?.used ?? null, engine: engine ?? null, band, line: set?.agent === task.agent_id ? { ...band, first: Math.min(set.first, band.first) } : band };
   }
   #reminded(task) {
     const row = this.store.lastEvent(task.id, 'context-reminded', 'context-reset'), last = row?.kind === 'context-reminded' ? JSON.parse(row.data) : null;
@@ -1149,9 +1149,12 @@ export class Scheduler {
     if (bucket < 0) { if (last) this.store.event(id, 'context-reset', { n: run.n, used: now.used }); this.#over.delete(id); this.#unreminded.delete(id); return; } // 压缩过，下次越线重新提醒
     // Kimi、agy 插不进当前轮，提醒要打断它，一个会话只打断一次
     const interrupts = adapters[task.client].tiers.step !== 'step';
-    if (last && (interrupts || (last.first === line.first && bucket <= last.bucket))) return;
+    if (last) {
+      const sameBand = last.first === line.first && last.step === line.step;
+      if (interrupts || (sameBand ? bucket <= last.bucket : now.used < last.used + line.step)) return;
+    }
     if (this.#handoff(task, run)) return void this.#unreminded.delete(id); // 已经在写续接了
-    const note = { n: run.n, agent: task.agent_id, first: line.first, bucket, used: now.used, record, engine };
+    const note = { n: run.n, agent: task.agent_id, first: line.first, step: line.step, bucket, used: now.used, record, engine };
     if (hooked(task.client, ctx.home, 'context-watch') && bucketOf(now.used, band) >= 0) {
       if (hookBucket(ctx, band) >= bucketOf(now.used, band)) { this.#unreminded.delete(id); return void this.store.event(id, 'context-reminded', { ...note, by: 'hook' }); }
       const key = `${task.agent_id}:${bucket}`, seen = this.#over.get(id);
@@ -1188,6 +1191,7 @@ export class Scheduler {
     const task = this.#task(id);
     if (!Number.isSafeInteger(first) || first < 1000) throw new Rejected('MISSING', '提醒线写整数，至少 1000');
     if (!this.store.openRun(task.id)) throw new Rejected('ENDED', '任务没在跑');
+    first = Math.min(first, reminderSettings(this.log, this.env).first);
     this.store.event(task.id, 'context-line', { agent: task.agent_id, first });
     return { task: task.id, first };
   }

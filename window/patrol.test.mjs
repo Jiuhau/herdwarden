@@ -510,6 +510,33 @@ test('打开发送：四家各提醒一次，文案按客户端；没装钩子�
   assert.equal(new Set(to(w, claude).map((s) => s.key)).size, 3, '三次用不同的编号，不会被当成同一条');
 });
 
+test('窗口巡查下次读新线和步长，错误值回退并记日志', async t => {
+  const w = world(t);
+  w.sending = true;
+  const p = w.add('claude');
+  const home = process.env.HERDWARDEN_HOME;
+  process.env.HERDWARDEN_HOME = w.root;
+  t.after(() => { process.env.HERDWARDEN_HOME = home; });
+  const save = contextReminders => fs.writeFileSync(path.join(w.root, 'config.json'),
+    JSON.stringify({ scheduler: { contextReminders } }));
+  p.usage(210_000);
+  await w.run();
+  assert.equal(to(w, p).length, 0);
+  save({ first: 200_000, step: 10_000 });
+  await w.run();
+  assert.equal(to(w, p).length, 1);
+  p.usage(220_000);
+  await w.run();
+  assert.equal(to(w, p).length, 2);
+  save({ first: 'bad', step: 0 });
+  await w.run();
+  await w.run();
+  assert.equal(w.log().filter(r => r.kind === 'warning' && r.what === 'context').length, 2);
+  p.usage(300_000);
+  await w.run();
+  assert.equal(to(w, p).length, 3);
+});
+
 test('上下文提醒按上次送达用量算增量，压缩后重新计数', async t => {
   const w = world(t);
   w.sending = true;
@@ -527,8 +554,8 @@ test('上下文提醒按上次送达用量算增量，压缩后重新计数', as
   w.result = { how: 'queue', delivery: 'sending' };
   await check(548_217, 2);
   await check(551_000, 2);
-  await check(449_999, 2);
-  await check(450_000, 3);
+  await check(299_999, 2);
+  await check(300_000, 3);
 });
 
 test('钩子说过的不再说；钩子装着时先等它 60 秒', async (t) => {
@@ -536,9 +563,9 @@ test('钩子说过的不再说；钩子装着时先等它 60 秒', async (t) => 
   w.sending = true;
   w.hookOn('claude'); w.hookOn('kimi');
   const said = w.add('claude'), quiet = w.add('kimi');
-  said.usage(470_000); quiet.usage(470_000);
+  said.usage(320_000); quiet.usage(320_000);
   fs.mkdirSync(path.dirname(w.hookFile(said)), { recursive: true });
-  fs.writeFileSync(w.hookFile(said), JSON.stringify({ bucket: 0, ctx: 470_000, policy: 'always-v1' }));
+  fs.writeFileSync(w.hookFile(said), JSON.stringify({ bucket: 0, ctx: 320_000, policy: 'always-v1' }));
   await w.run();
   assert.equal(w.sent.length, 0, '还在等钩子');
   w.now += 61_000; await w.run();
@@ -577,7 +604,7 @@ test('Claude 一直在干活也送得进去：输入框空着就排队送；别�
   w.sending = true;
   const claude = w.add('claude', { status: 'working' }), codex = w.add('codex', { status: 'working' }), waiting = w.add('codex', { status: 'working' }),
     typing = w.add('claude', { status: 'working' }), menu = w.add('claude', { status: 'working' }), asked = w.add('claude', { status: 'blocked' });
-  for (const p of w.panes) p.usage(470_000);
+  for (const p of w.panes) p.usage(320_000);
   waiting.done(T0 - 60_000);
   claude.screen = BUSY(); typing.screen = BUSY('打了一半'); menu.screen = BUSY() + '\n  Enter to confirm';
   await w.run(); await w.run();
@@ -586,7 +613,7 @@ test('Claude 一直在干活也送得进去：输入框空着就排队送；别�
   const why = (p) => w.log().filter((r) => r.session === p.sid && r.kind === 'skip' && r.what === 'context').map((r) => r.why);
   assert.deepEqual([codex, typing, menu, asked].map(why), [['working'], ['draft'], ['approval'], ['approval']]);
   // 下一档又没送成，再记一条
-  codex.usage(520_000); await w.run();
+  codex.usage(370_000); await w.run();
   assert.deepEqual(why(codex), ['working', 'working']);
   assert.deepEqual(w.log().filter((r) => r.session === codex.sid && r.why === 'working').map((r) => r.bucket), [0, 1]);
 });
@@ -793,12 +820,12 @@ test('agy 会话库读不出窗口大小时按状态栏快照定提醒线', asyn
   const w = world(t);
   w.sending = true;
   const p = w.add('agy');
-  const db = agyDb(p.file); db.prepare('INSERT INTO gen_metadata(data) VALUES(?)').run(msg(1, msg(4, num(2, 1000), num(5, 399_000)))); db.close();
+  const db = agyDb(p.file); db.prepare('INSERT INTO gen_metadata(data) VALUES(?)').run(msg(1, msg(4, num(2, 1000), num(5, 359_000)))); db.close();
   const cache = path.join(w.homes.agy, 'antigravity-cli', 'cache');
   fs.mkdirSync(cache, { recursive: true });
   fs.writeFileSync(path.join(cache, `ctx-${p.sid}.json`), JSON.stringify({ winSize: 1_048_576, model: 'm' }));
   await w.run();
-  assert.equal(w.sent.length, 0, '40 万对大窗口还没到线');
+  assert.equal(w.log().find((r) => r.kind === 'context' && r.session === p.sid).level, 350_000, '大窗口每 5 万一档');
 });
 
 test('发之前用户自己接着干了就不发；没送出去下次再试，钩子记录放回原样', async (t) => {

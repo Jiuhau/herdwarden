@@ -6,8 +6,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { agentOf } from '../../src/agents/index.mjs';
+import { DEFAULT_CONTEXT, loadConfig } from '../../src/config.mjs';
 
-const FIRST = 450_000, STEP = 50_000;
+const warned = new WeakSet();
+export function reminderSettings(log, env) {
+  const config = loadConfig(env);
+  if (!warned.has(config)) {
+    for (const warning of config.warnings) {
+      if (warning.startsWith('config.scheduler.contextReminders')) log(warning);
+    }
+    warned.add(config);
+  }
+  return config.scheduler.contextReminders;
+}
+
 const POLICY = 'background-v1'; // 钩子记录里「按后台任务提醒的」标记
 export const WINDOW_POLICY = 'always-v1'; // 「按 Herdr 里的窗口提醒的」标记，同公共钩子的 REDLINE_POLICY
 
@@ -49,11 +61,11 @@ export const settingsOf = (client, file) => agentOf(client).context?.settings?.(
 
 // ---- 提醒线 ----
 // first 是第一次提醒的用量，之后每涨 step 再提醒
-export function bandOf({ client, model, effort, window }, capabilities = {}) {
+export function bandOf({ client, model, effort, window }, capabilities = {}, limits = DEFAULT_CONTEXT) {
   const own = agentOf(client).context?.band?.(window);
-  if (own) return own;
+  if (own) return { ...own, first: Math.min(own.first, limits.first) };
   const early = capabilities.contextReminders?.find((r) => r.model === model?.toLowerCase() && r.efforts.includes(effort));
-  return { first: early?.first ?? FIRST, step: STEP };
+  return { first: Math.min(early?.first ?? limits.first, limits.first), step: limits.step };
 }
 export const bucketOf = (used, { first, step }) => used < first ? -1 : Math.floor((used - first) / step);
 

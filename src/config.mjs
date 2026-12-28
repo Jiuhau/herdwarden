@@ -11,6 +11,8 @@ export class ConfigError extends Error {}
 
 export const configFile = (env = process.env) => path.join(managerHome(env), 'config.json');
 
+export const DEFAULT_CONTEXT = Object.freeze({ first: 300_000, step: 50_000 });
+
 function defaults(home) {
   return {
     // quota：额度结果、账本和 pool.json 所在目录。环境变量 AI_POOL_DIR 优先
@@ -42,6 +44,7 @@ function defaults(home) {
       deviceServer: null, // 启动前要先立着的本机服务；不写就不管
       minFreeMemoryMB: 2048, // 可用物理内存低于此值（MB）时排队的新任务先等，0 表示关闭
       categoryClients: { default: [] }, categoryClientNote: null, modelTiers: {}, challengeModels: {},
+      contextReminders: DEFAULT_CONTEXT,
       check: { files: [], entries: null },
     },
   };
@@ -104,6 +107,7 @@ const scheduler = shape({
   deviceServer: nullable(shape({ port, ensure: list(program) }, ['port', 'ensure'])),
   // 可用物理内存低于此值（MB）时排队的新任务先等，0 表示关闭
   minFreeMemoryMB: nonNegativeCount,
+  contextReminders: (v) => v,
   // 任务类别 → 推荐客户端顺序，default 必有
   categoryClients: (v, at) => { const rules = map(texts)(v, at); return rules.default ? rules : fail(at, '缺 default'); },
   categoryClientNote: nullable(text),
@@ -161,6 +165,16 @@ export function resolveConfig(data, home) {
       out[name] = ['paths', 'quotaRefresh', 'registry', 'prompts', 'scheduler'].includes(name) ? { ...out[name], ...value } : value;
     }
   }
+  const reminders = out.scheduler.contextReminders;
+  const band = { ...DEFAULT_CONTEXT };
+  if (!isObject(reminders)) warnings.push('config.scheduler.contextReminders 要写成对象，已用默认值');
+  else for (const key of ['first', 'step']) {
+    if (!Object.hasOwn(reminders, key)) continue;
+    const value = reminders[key];
+    if (Number.isSafeInteger(value) && value > 0) band[key] = value;
+    else warnings.push(`config.scheduler.contextReminders.${key} 要写正整数，已用默认值 ${band[key]}`);
+  }
+  out.scheduler.contextReminders = band;
   fillShared(out, given, home);
   out.scheduler.check = { ...defaults(home).scheduler.check, ...out.scheduler.check };
   for (const [route, { clients = {} }] of Object.entries(out.lines)) {

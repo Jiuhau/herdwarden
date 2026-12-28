@@ -65,6 +65,19 @@ test('启动入口：只有 bash 脚本才经 Git Bash，向导写的 .cmd、.ps
   assert.match(call('three').args.join(' '), /-File .*three\.ps1 models/);
 });
 
+test('上下文提醒配置逐项回退，保留有效值', t => {
+  const home = dir(t);
+  const read = contextReminders => resolveConfig({ scheduler: { contextReminders } }, home);
+  assert.deepEqual(resolveConfig({}, home).scheduler.contextReminders, { first: 300_000, step: 50_000 });
+  assert.deepEqual(read({ first: 200_000 }).scheduler.contextReminders, { first: 200_000, step: 50_000 });
+  for (const invalid of [null, '1', false, 0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const config = read({ first: invalid, step: 1000 });
+    assert.deepEqual(config.scheduler.contextReminders, { first: 300_000, step: 1000 });
+    assert.match(config.warnings[0], /contextReminders.first.*300000/);
+  }
+  assert.equal(read(null).warnings.length, 1);
+});
+
 test('没有配置文件时全用默认值', (t) => {
   fakeUser(t);
   const home = dir(t), config = loadConfig(envFor(home));

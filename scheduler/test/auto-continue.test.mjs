@@ -42,6 +42,30 @@ const WRITE = {
 const use = (client, id, used, ...rest) => WRITE[client](home(client), id, used, ...rest);
 const hookOn = (client) => { const f = { claude: 'settings.json', codex: 'hooks.json', kimi: 'config.toml', agy: 'config/hooks.json' }[client], file = path.join(home(client), f); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '# context-watch.mjs session-opening.mjs'); return () => fs.rmSync(file); };
 
+test('后台任务现读提醒配置，单独设线不能晚于总线', async () => {
+  const id = await go('claude', 'SLOW 60');
+  const file = path.join(e.root, 'config.json');
+  const old = s.env;
+  s.env = { ...old, HERDWARDEN_HOME: e.root };
+  try {
+    const line = async () => {
+      const { first, step } = (await s.context()).find(row => row.task === id);
+      return { first, step };
+    };
+    assert.deepEqual(await line(), { first: 300_000, step: 50_000 });
+    const limits = { first: 220_000, step: 12_000 };
+    fs.writeFileSync(file, JSON.stringify({ scheduler: { contextReminders: limits } }));
+    assert.deepEqual(await line(), limits);
+    assert.deepEqual(bandOf({ client: 'agy' }, {}, limits), { first: 220_000, step: 80_000 });
+    assert.equal(s.contextLine({ task: id, first: 400_000 }).first, 220_000);
+    fs.writeFileSync(file, JSON.stringify({ scheduler: { contextReminders: { first: 180_000 } } }));
+    assert.deepEqual(await line(), { first: 180_000, step: 50_000 });
+  } finally {
+    s.env = old;
+    fs.rmSync(file, { force: true });
+  }
+});
+
 test('四家的会话记录都读得出用量，档位和钩子一样', () => {
   const h = path.join(e.root, 'read'), read = (client, sessionId) => recordUsage({ client, home: h, sessionId, registry });
   for (const c of Object.keys(PICK)) { WRITE[c](h, 'sid-' + c, 123_456); assert.equal(read(c, 'sid-' + c).used, 123_456, c); WRITE[c](h, 'sid-' + c, 200_000); assert.equal(read(c, 'sid-' + c).used, 200_000, c); assert.equal(read(c, 'none'), null); }
@@ -50,20 +74,24 @@ test('四家的会话记录都读得出用量，档位和钩子一样', () => {
   assert.equal(read('codex', 'sid-codex'), null, '刚压缩过，旧数不算');
   const cap = { contextReminders: [{ model: 'gpt-6.1-sol', efforts: ['high', 'xhigh'], first: 300_000 }] }, first = (x) => bandOf(x, cap).first;
   assert.equal(first({ client: 'codex', model: 'gpt-6.1-sol', effort: 'high' }), 300_000);
-  assert.equal(first({ client: 'codex', model: 'gpt-6.1-sol', effort: 'medium' }), 450_000);
-  assert.deepEqual(bandOf({ client: 'agy', window: 524_288 }), { first: 350_000, step: 80_000 });
-  assert.deepEqual(bandOf({ client: 'agy' }), { first: 350_000, step: 80_000 });
-  assert.deepEqual(bandOf({ client: 'agy', window: 1048576 }), { first: 450_000, step: 50_000 });
-  assert.deepEqual([449_999, 450_000, 499_999, 500_000].map((u) => bucketOf(u, bandOf({ client: 'claude' }))), [-1, 0, 0, 1]);
+  assert.equal(first({ client: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' }), 300_000);
+  assert.equal(bandOf({ client: 'codex', model: 'x', effort: 'high' }, {
+    contextReminders: [{ model: 'x', efforts: ['high'], first: 400_000 }],
+  }).first, 300_000);
+  assert.equal(first({ client: 'codex', model: 'gpt-6.1-sol', effort: 'medium' }), 300_000);
+  assert.deepEqual(bandOf({ client: 'agy', window: 524_288 }), { first: 300_000, step: 80_000 });
+  assert.deepEqual(bandOf({ client: 'agy' }), { first: 300_000, step: 80_000 });
+  assert.deepEqual(bandOf({ client: 'agy', window: 1048576 }), { first: 300_000, step: 50_000 });
+  assert.deepEqual([299_999, 300_000, 349_999, 350_000].map((u) => bucketOf(u, bandOf({ client: 'claude' }))), [-1, 0, 0, 1]);
 });
 
 for (const client of Object.keys(PICK)) test(`${client} 到线：调度提醒一次，写完续接换新会话做完，账号不变`, { timeout: 60_000 }, async () => {
   const id = await go(client), sid = await session(id);
-  use(client, sid, 440_000); await sleep(900);
+  use(client, sid, 290_000); await sleep(900);
   assert.equal(events(id, 'context-reminded').length, 0, '没到线不提醒');
-  use(client, sid, 460_000);
+  use(client, sid, 310_000);
   const r = await ended(id, 40_000); assert.equal(r.reason, 'done', JSON.stringify([r, events(id, 'context-remind-failed')])); assert.match(r.text, /LONG-DONE/);
-  const told = events(id, 'context-reminded'); assert.equal(told.length, 1); assert.equal(told[0].by, 'scheduler'); assert.equal(told[0].used, 460_000);
+  const told = events(id, 'context-reminded'); assert.equal(told.length, 1); assert.equal(told[0].by, 'scheduler'); assert.equal(told[0].used, 310_000);
   assert.deepEqual(r.renewals, [`第 1 轮后换会话（账号没变：${PICK[client].account}）`]);
   assert.ok(!s.detail({ task: id }).messages.length, '提醒不算主窗插的话'); assert.ok(!JSON.parse(s.store.lastEvent(id, 'continued').data).tail.includes('主窗中途补充过'));
   assert.deepEqual(s.inbox({ parent: s.store.task(id).parent }).map((i) => i.kind), ['done'], '不打扰主窗');
@@ -127,30 +155,30 @@ test('底座收到了但回话丢了：不发第二遍', { timeout: 60_000 }, as
 });
 
 test('钩子还在：它提醒过就不再说；它没说调度才说，并在它的记录里占住这一档', { timeout: 90_000 }, async () => {
-  const state = { claude: ['context-watch', (b) => ({ bucket: b, policy: 'background-v1' })], codex: ['context-watch-state', (b) => ({ key: 'x', at: 1, level: 450_000 + b * 50_000, policy: 'background-v1' })], kimi: ['hooks/context-watch-state', (b) => ({ lastLevel: 450_000 + b * 50_000, policy: 'background-v1' })] };
+  const state = { claude: ['context-watch', (b) => ({ bucket: b, policy: 'background-v1' })], codex: ['context-watch-state', (b) => ({ key: 'x', at: 1, level: 300_000 + b * 50_000, policy: 'background-v1' })], kimi: ['hooks/context-watch-state', (b) => ({ lastLevel: 300_000 + b * 50_000, policy: 'background-v1' })] };
   for (const client of Object.keys(state)) {
     const off = hookOn(client), [dir, make] = state[client];
     try {
       const id = await go(client, 'SLOW 60'), sid = await session(id), file = path.join(home(client), dir, sid + '.json');
-      use(client, sid, 460_000); await sleep(500);
+      use(client, sid, 310_000); await sleep(500);
       assert.equal(events(id, 'context-reminded').length, 0, '先等钩子');
       put(file, make(0));
       await until(() => events(id, 'context-reminded').length, 10_000, '认出钩子提醒过'); assert.equal(events(id, 'context-reminded')[0].by, 'hook');
       if (client === 'kimi') continue; // 打断型的一个会话只说一次
-      use(client, sid, 510_000);
+      use(client, sid, 360_000);
       await until(() => events(id, 'context-reminded').length === 2, 10_000, '下一档'); assert.equal(events(id, 'context-reminded')[1].by, 'scheduler');
       const st = JSON.parse(fs.readFileSync(file, 'utf8')); assert.equal(st.policy, 'background-v1'); assert.equal(st.by, 'scheduler');
       if (client === 'claude') assert.equal(st.bucket, 1);
-      else { const f = fs.statSync(path.join(home(client), 'sessions', '2026', '12', '22', `rollout-2026-12-22T00-00-00-${sid}.jsonl`), { bigint: true }); assert.deepEqual([st.key, st.level], [`${f.dev}:${f.ino}`, 500_000]); assert.ok(JSON.stringify(st).length < 512); }
+      else { const f = fs.statSync(path.join(home(client), 'sessions', '2026', '12', '22', `rollout-2026-12-22T00-00-00-${sid}.jsonl`), { bigint: true }); assert.deepEqual([st.key, st.level], [`${f.dev}:${f.ino}`, 350_000]); assert.ok(JSON.stringify(st).length < 512); }
     } finally { off(); for (const r of s.store.openRuns()) await s.stopTask({ task: r.task }); }
   }
 });
 
 test('Kimi、agy 的钩子没出声：等过了由调度说一次，并占住这一档', { timeout: 60_000 }, async () => {
-  for (const [client, file, want] of [['kimi', (id) => `hooks/context-watch-state/${id}.json`, { lastLevel: 450_000 }], ['agy', (id) => `antigravity-cli/cache/ctx-watch-${id}.json`, { bucket: 0, win: 1048576, model: null }]]) {
+  for (const [client, file, want] of [['kimi', (id) => `hooks/context-watch-state/${id}.json`, { lastLevel: 300_000 }], ['agy', (id) => `antigravity-cli/cache/ctx-watch-${id}.json`, { bucket: 0, win: 1048576, model: null }]]) {
     const off = hookOn(client);
     try {
-      const id = await go(client, 'SLOW 60'), sid = await session(id); use(client, sid, 460_000);
+      const id = await go(client, 'SLOW 60'), sid = await session(id); use(client, sid, 310_000);
       await until(() => events(id, 'context-reminded').length, 10_000, client); const st = JSON.parse(fs.readFileSync(path.join(home(client), file(sid)), 'utf8'));
       for (const [k, v] of Object.entries({ ...want, policy: 'background-v1', by: 'scheduler' })) assert.equal(st[k], v, client + k);
     } finally { off(); }
@@ -159,18 +187,19 @@ test('Kimi、agy 的钩子没出声：等过了由调度说一次，并占住这
 
 test('压缩后回落：再越线重新提醒；同一档不重复，调度重启后也不重复', { timeout: 60_000 }, async () => {
   const id = await go('claude', 'SLOW 60'), sid = await session(id), count = () => events(id, 'context-reminded').length;
-  use('claude', sid, 460_000); await until(() => count() === 1); use('claude', sid, 480_000); await sleep(700); assert.equal(count(), 1);
-  use('claude', sid, 60_000); await until(() => events(id, 'context-reset').length); use('claude', sid, 455_000); await until(() => count() === 2);
+  use('claude', sid, 310_000); await until(() => count() === 1); use('claude', sid, 330_000); await sleep(700); assert.equal(count(), 1);
+  use('claude', sid, 60_000); await until(() => events(id, 'context-reset').length); use('claude', sid, 305_000); await until(() => count() === 2);
   await s.stop({ detach: true }); s = await new Scheduler(e.settings).start(); await sleep(1000); assert.equal(count(), 2); assert.equal(s.view({ id }).status.code, 'running');
 });
 
 test('关掉就不提醒；单设的提醒线只管这个会话；context 列得出两边的数', { timeout: 60_000 }, async () => {
   switchOn(e.settings, 'auto-continue', false);
   const id = await go('claude'), sid = await session(id);
-  try { use('claude', sid, 460_000); await sleep(900); assert.equal(events(id, 'context-reminded').length, 0); } finally { switchOn(e.settings, 'auto-continue', true); }
+  try { use('claude', sid, 310_000); await sleep(900); assert.equal(events(id, 'context-reminded').length, 0); } finally { switchOn(e.settings, 'auto-continue', true); }
   await ended(id, 30_000);
   const b = await go('claude'), sb = await session(b); use('claude', sb, 80_000);
   assert.throws(() => s.contextLine({ task: b, first: 5 }), { code: 'MISSING' });
+  assert.equal(s.contextLine({ task: b, first: 400_000 }).first, 300_000);
   s.contextLine({ task: b, first: 200_000 });
   const row = (await s.context()).find((x) => x.task === b); assert.deepEqual([row.record, row.first, row.custom, row.reminded], [80_000, 200_000, true, null]);
   s.contextLine({ task: b, first: 70_000 });
@@ -190,7 +219,7 @@ test('命令行：两个开关能看能改、不用重启；context、context-li
   try {
     assert.match(await cli('auto-continue'), /：pi 开，claude 开，codex 开，agy 开，kimi 开$/); assert.match(await cli('auto-switch', 'off'), /：关$/); assert.equal(switchOn(e.settings, 'auto-switch'), false); assert.equal(switchOn(e.settings, 'auto-continue'), true); assert.match(await cli('auto-switch', 'on'), /：开$/);
     const id = await go('claude'), sid = await session(id); use('claude', sid, 80_000);
-    assert.match(await cli('context'), /会话记录 80000，底座 .*线 450000/); assert.match(await cli('context-line', id, '70000'), /70000 就提醒/);
+    assert.match(await cli('context'), /会话记录 80000，底座 .*线 300000/); assert.match(await cli('context-line', id, '70000'), /70000 就提醒/);
     await ended(id, 30_000); assert.match(await cli('result', id), /第 1 轮后换会话（账号没变：c-one）[\s\S]*LONG-DONE/);
   } finally { await api.close(); }
 });

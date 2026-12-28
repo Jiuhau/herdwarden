@@ -411,7 +411,7 @@ registerHooks({ load(url, context, next) { const r = next(url, context), file = 
   return r; } });`);
   const swap = [
     ...(panes ? [['/window/patrol.mjs', "agents = herdr('agent', 'list')?.result?.agents;", `agents = herdr('agent', 'list')?.result?.agents.filter((a) => ${JSON.stringify(panes)}.includes(a.pane_id));`]] : []),
-    ...(line ? [['/scheduler/lib/context.mjs', 'FIRST = 450_000, STEP = 50_000', `FIRST = ${line}, STEP = 5_000`]] : []),
+    ...(line ? [['/scheduler/lib/context.mjs', 'return config.scheduler.contextReminders;', `return { first: ${line}, step: 5_000 };`]] : []),
     ...(compact ? [['/window/lib/compact-line.mjs', 'window - RESERVE : null', `${compact} : null`]] : []),
     ...(fast ? [['/window/lib/handoff-watch.mjs', 'MINUTE = 60_000', 'MINUTE = 6_000']] : []),
   ];
