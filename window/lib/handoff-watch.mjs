@@ -151,6 +151,7 @@ export async function watchHandoffs({ herdr, links, state, now, sending, write, 
         '旧窗接手后又收到输入，' + (result.ready ? '在等续窗重新核对' : '它还在回答，答完会提醒续窗去核对');
       if (now - mem.waiting < TIMES.tellMs) return;
       if (first('open')) log({ kind: 'skip', why: 'still-open' }, from);
+      if (result.manualClose) return tell('handoff-open', from, `${next}已经接手，${where}还没关掉：${reason}。请先确认旧窗没有后台任务或子代理。`, null);
       return tell('handoff-open', from, `${next}已经接手，${where}还没关掉：${reason}。条件满足了会自动关，不用管；想马上关就处理掉这个原因，或让任意窗口把它关掉。`, null);
     }
 

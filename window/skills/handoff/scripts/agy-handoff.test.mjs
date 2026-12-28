@@ -119,3 +119,21 @@ test('目录缓存按账号隔离，过期、缺型号、损坏都重查，失�
   read('a');assert.equal(calls,5);
   ms+=46*60_000;assert.throws(()=>read('a'),/读不到模型列表/);
 });
+
+test('缺后台快照提示手动关，只有本轮结束后的空闲快照放行', async t => {
+  const { default: agy } = await import('../../../../src/agents/agy-window.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-quiet-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ts = Date.now(), sessionId = 'fixture';
+  const check = () => agy.quiet({ cacheDir: () => dir, sessionId, since: ts - 1, turnAt: ts });
+  assert.match(check(), /缺少 agy 状态栏数据，旧窗要手动关/);
+  const file = path.join(dir, 'runtime-fixture.json');
+  const snap = { version: 1, sessionId, conversationId: sessionId, ts, known: true, backgroundIdle: true,
+    taskCount: 0, runningSubagents: 0, agentState: 'idle' };
+  for (const bad of [{ ts: ts - 1 }, { runningSubagents: 1 }, { taskCount: 1 }, { agentState: 'working' }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...snap, ...bad }));
+    assert.equal(check(), false);
+  }
+  fs.writeFileSync(file, JSON.stringify(snap));
+  assert.equal(check(), true);
+});

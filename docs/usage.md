@@ -51,7 +51,9 @@ function claude-managed {
 | 定时巡查开着的窗口，往里发上面两种话 | 开 | `cli.mjs patrol on\|off`；只记录不发送用 `patrol-send off` |
 | 同一家有多个自动账号时，自动挑号、用完换号 | 关，按客户端同意才开 | `herdr-setup.mjs agree <客户端>`；撤销用 `revoke` |
 
-Antigravity 的巡查从会话库 `conversations/<会话编号>.db` 的 `gen_metadata` 读取上下文用量和窗口大小。缺少窗口大小时按短窗口提前提醒。状态栏快照 `cache/ctx-<会话编号>.json` 可补充窗口大小和当前型号。会话库里有多种生成记录，无法据此确认当前选择。交接时读不到型号就用客户端自己的设置，结果会提示。没有后台状态快照时，交接前检查旧窗的进程树，自动关窗仍需空闲快照。
+Antigravity 的巡查从会话库 `conversations/<会话编号>.db` 的 `gen_metadata` 读取上下文用量和窗口大小。缺少窗口大小时按短窗口提前提醒。状态栏快照 `cache/ctx-<会话编号>.json` 可补充窗口大小和当前型号。会话库里有多种生成记录，无法据此确认当前选择。交接时读不到型号就用客户端自己的设置，结果会提示。没有后台状态快照时，交接前检查旧窗的进程树，自动关窗仍需空闲快照。缺少 agy 状态栏数据，旧窗要手动关。先确认旧窗没有后台任务或子代理。
+
+要接入状态栏，在该账号的 `antigravity-cli/settings.json` 中配置 `statusLine`，将 `type` 设为 `command`，`command` 指向自己的状态栏脚本，例如 `node "脚本绝对路径"`。公开包不附带这个脚本。脚本从标准输入读取客户端状态，在默认账号的 `antigravity-cli/cache` 下按会话更新 `runtime-<会话编号>.json`。写入 `version: 1`、`conversationId`、毫秒时间戳 `ts`、`agentState`、`taskCount`、`runningSubagents`、`known` 和 `backgroundIdle`。只有核实了状态和两项计数才设 `known: true`，两项都为零才设 `backgroundIdle: true`。关窗要求最后一轮结束后写入的 `idle` 快照。
 
 `cli.mjs` 在 `$hm\scheduler`，`herdr-setup.mjs` 在 `$hm\bin`。客户端参数可填 `claude`、`codex`、`agy`、`kimi` 或 `pi`。省略该参数时，设置对全部五个客户端生效。
 

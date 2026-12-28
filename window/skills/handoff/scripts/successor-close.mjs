@@ -385,6 +385,8 @@ function oldWindow({offer,from,to,herdr,wait,deps}) {
     const raw=pair();
     if (!raw) throw Error('旧窗提前退出');
     const found=inspector.work(from,raw,{...POLICY.successor,agySince:offer.startedAt});
+    if (found.failure?.code === 'MISSING_IDLE_EVIDENCE')
+      throw Object.assign(retryable(found.failure.message), { manualClose: true });
     if (found.failure) throw found.failure;
     if (found.risks.length) throw retryable('旧窗后台工作未结束或无法定位进程：'+found.risks.map(r=>r.text).join('，'));
     return found.mark;
@@ -646,7 +648,7 @@ export async function successorClose(links,command,pane,check,deps={}) {
     }
     const moving=old.moving();
     return {state:'accepted',...facts,closing:'waiting',reason:blocked.message,...(moving && {oldWindowActive:true}),
-      note:(moving
+      note:blocked.manualClose && !moving ? '接手已经登记。'+blocked.message+'。请先确认旧窗没有后台任务或子代理。' : (moving
         ? '接手已经登记，不用重跑。但旧窗这会儿可能还在动（见 reason），它之后做了什么你看不到：先别动同一批文件，别重复处理同一条消息，等巡查关掉它、或让你重新核对以后再动这些；别的活可以先做。'
         : '接手已经登记，直接开始干活，不用重跑。旧窗已经停下，只是现在还不能关（见 reason）。')+
         '巡查每分钟接着核，条件满足就自动关掉；一直关不掉会记进告知让用户知道。'};
@@ -689,7 +691,7 @@ export async function closeAccepted(links,pane,deps={}) {
         return {state:'waiting',reason:'续窗双命名回读不一致，请先完成命名'};
     } catch(e) {
       if (e.input) return {state:'input',mark:e.input,ready:answered()};
-      if (e.queued || passing(e)) return {state:'waiting',reason:e.message};
+      if (e.queued || passing(e)) return {state:'waiting',reason:e.message, ...(e.manualClose && {manualClose:true})};
       throw e;
     }
     const closed=await closePane(from,{herdr,sleep:wait});

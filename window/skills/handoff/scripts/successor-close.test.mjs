@@ -1692,7 +1692,7 @@ test('an agy window which does have a session ID still needs its runtime snapsho
   f.state.deps={blank:()=>'blank',editor:()=>({composer:'empty'})};
   const result=await f.reap();
   assert.deepEqual(result.closed,[]);
-  assert.match(result.kept[0].reason,/后台进程/);
+  assert.match(result.kept[0].reason,/缺少 agy 状态栏数据，旧窗要手动关/);
 });
 
 test('旧窗是临时窗口的，接手登记时续窗接着算，往前交接过两次也一样；普通窗口不记', async (t) => {
