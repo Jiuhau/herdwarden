@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agyEmptyComposer } from '../../../../src/agents/agy-screen.mjs';
 import { agyHandoffDelivery } from './agy-handoff.mjs';
-import { windowNameCommand } from '../../../bin/window-naming.mjs';
+import { stripTerminalReplyNoise, windowNameCommand } from '../../../bin/window-naming.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,10 +15,10 @@ const name = '续2·交接';
 const text = '【自动交接】正文';
 const input = content => ({ type: 'USER_INPUT', status: 'DONE', content });
 const boot = input('只做启动命名。请运行 ' + windowNameCommand(name) + '。不要读取任务，不要执行其它操作，简短回复命名结果后停下。');
-function fixture({ submit = () => {}, state = () => 'idle' } = {}) {
+function fixture({ submit = () => {}, state = () => 'idle', combined = false, initial = boot } = {}) {
   let reads = 0, ms = 0, sends = 0;
-  const log = [boot, { type: 'PLANNER_RESPONSE', status: 'DONE' }];
-  const run = agyHandoffDelivery({ to, name, check() {}, clock: () => ms, wait: async n => { ms += n; },
+  const log = combined ? [] : [initial, { type: 'PLANNER_RESPONSE', status: 'DONE' }];
+  const run = agyHandoffDelivery({ to, name, combined, check() {}, clock: () => ms, wait: async n => { ms += n; },
     read: () => log,
     herdr: (group, command, pane, ...args) => {
       assert.equal(group, 'agent');
@@ -37,6 +37,29 @@ function fixture({ submit = () => {}, state = () => 'idle' } = {}) {
   });
   return { run: () => run.submit(text, { readyMs: 2000, receiptMs: 1500 }), sends: () => sends };
 }
+
+test('只剥离开头的已知终端应答，保留正文和普通数字', () => {
+  const body = text + '26;2$y';
+  for (const reply of ['\x1b[?2026;2$y', '[?2026;2$y', '2026;2$y', '26;2$y', '\x1b[4;8R', '\x1b[?1;2c']) {
+    assert.equal(stripTerminalReplyNoise(reply + body), body);
+  }
+  for (const prefix of ['用户', ' ', '12;2$y', '26;1$y', '26;2$', '4;8R', '1;2c', '\x1b[?2026$p']) {
+    assert.equal(stripTerminalReplyNoise(prefix + body), prefix + body);
+  }
+});
+
+test('独立命名和合并首句只接受剥离应答后完全一致的输入', async () => {
+  for (const combined of [false, true]) {
+    const initial = input('26;2$y' + boot.content);
+    const f = fixture({ combined, initial, submit: log => log.push(input('[?2026;2$y' + text)) });
+    await f.run();
+    const bad = fixture({ combined, initial, submit: log => log.push(input('26;2$y用户' + text)) });
+    await assert.rejects(bad.run(), /不同或多条/);
+  }
+  const bad = fixture({ initial: input('26;2$y' + boot.content + '用户') });
+  await assert.rejects(bad.run(), /启动命名不符/);
+  assert.equal(bad.sends(), 0);
+});
 
 test('the active agy composer must be empty, not an old prompt or a draft', () => {
   assert.equal(agyEmptyComposer(empty), true);

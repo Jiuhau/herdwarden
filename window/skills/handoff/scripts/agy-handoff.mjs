@@ -5,7 +5,7 @@ import { agentOf } from '../../../../src/agents/index.mjs';
 import { agyDataDir, sessionHome } from '../../../bin/agents-registry.mjs';
 import { paneIdentity, sameTerminal } from '../../../bin/window-identity.mjs';
 import { promptPane } from '../../../core/program-text.mjs';
-import { isNamingBootstrap, windowNameCommand } from '../../../bin/window-naming.mjs';
+import { codexNamingPrompt, stripTerminalReplyNoise } from '../../../bin/window-naming.mjs';
 
 // agy reports its session ID to Herdr, not turn lifecycle. The native input
 // transcript is the receipt; a paint-based status or a successful PTY write isn't.
@@ -17,14 +17,19 @@ function readAgyTranscript(id, fresh) {
   return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 }
 
+export function transcriptInput(content) {
+  const text = content.match(/^<USER_REQUEST>\r?\n([\s\S]*?)\r?\n<\/USER_REQUEST>(?:\r?\n|$)/)?.[1] ?? content;
+  return stripTerminalReplyNoise(text);
+}
+
 function inputs(records, name, combined) {
   const messages = records.filter(row => row.type === 'USER_INPUT').map(row => {
     if (typeof row.content !== 'string' || row.status !== 'DONE') throw Error('agy 原生用户消息尚不可确认');
-    return row.content.match(/^<USER_REQUEST>\r?\n([\s\S]*?)\r?\n<\/USER_REQUEST>(?:\r?\n|$)/)?.[1] ?? row.content;
+    return transcriptInput(row.content);
   });
   if (combined) return messages;
   const boot = messages.shift();
-  if (!boot || !isNamingBootstrap(boot) || !boot.includes(windowNameCommand(name) + '。')) {
+  if (boot !== codexNamingPrompt(name)) {
     throw Error('agy 原生记录与本次启动命名不符');
   }
   // 开窗时会话没登记上的，命名那句补过一次（window-naming.mjs），一字不差的不算后续输入

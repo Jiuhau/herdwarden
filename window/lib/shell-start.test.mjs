@@ -1,7 +1,19 @@
 import '../test/guarded.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startInShell } from './shell-start.mjs';
+import { shellPromptShown, startInShell } from './shell-start.mjs';
+
+test('窄屏 Powerline 提示符必须在末行有分段和闭合符', async () => {
+  const prompt = '  12345   agent-status-panel   main ≡     ';
+  const f = shell({ screen: () => prompt });
+  await f.run();
+  assert.equal(f.starts(), 1);
+  assert.equal(f.now(), 0);
+  for (const line of [' 目录 ', ' 状态 ']) assert.ok(shellPromptShown(line));
+  for (const line of ['普通文本 ', ' ', ' 目录', prompt + ' 草稿', prompt + '\n加载中 ']) {
+    assert.equal(shellPromptShown(line), false);
+  }
+});
 
 function shell(overrides = {}) {
   let clock = 0, starts = 0;

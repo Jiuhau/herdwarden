@@ -44,6 +44,11 @@ export async function awaitReadyProbe({ check, graceMs = 0, wait, now = () => Da
   }
 }
 const READY_BOOTSTRAP = '仅回复 READY，不要读取任务和调用工具。';
+// ConPTY 的同步输出应答可能只剩末尾。其他应答保留 CSI 标记才识别。
+export function stripTerminalReplyNoise(text) {
+  return text.replace(/^(?:(?:\x1b?\[\?|\?)\d{1,5};[0-4]\$y|(?:2026|26);2\$y|\x1b?\[\d{1,5};\d{1,5}R|\x1b?\[\?\d{1,5}(?:;\d{1,5})*c)+/, '');
+}
+
 export const isNamingBootstrap = (text) => text.startsWith(NAMING_BOOTSTRAP) || text === READY_BOOTSTRAP;
 
 export const isPromptStall = (error) => error?.code === 'agent_prompt_stalled' ||

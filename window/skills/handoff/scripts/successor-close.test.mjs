@@ -43,8 +43,9 @@ function fixture(t,client='codex',native=false,pending=false,combined=false) {
     inputFile=putTranscript(sandbox.homes,'agy',owner,to.sessionId);
     offer.cursor=captureCursor(from);
     const message=openings(offer)[0]+reviewPrompt(offer);
+    if (!pending) offer.receiptHash=digest(message);
     for (const text of combined ? [message] : [codexNamingPrompt(offer.name),message])
-      fs.appendFileSync(inputFile,JSON.stringify({type:'USER_INPUT',status:'DONE',content:'<USER_REQUEST>\n'+text+'\n</USER_REQUEST>\n<ADDITIONAL_METADATA>'})+'\n');
+      fs.appendFileSync(inputFile,JSON.stringify({type:'USER_INPUT',status:'DONE',content:'<USER_REQUEST>\n26;2$y'+text+'\n</USER_REQUEST>\n<ADDITIONAL_METADATA>'})+'\n');
     if (pending) links.savePending({from,to,handoff,name:offer.name,text:message,review:offer,startedAt:Date.now()});
   } else if (native && client==='kimi') {
     process.env.KIMI_CODE_HOME=folder;
@@ -341,6 +342,24 @@ test('legacy completed relationship is read back only when the old pane is gone'
   f.state.old=null;
   assert.equal((await successorClose(legacy,'receive',f.offer.from.paneId,null,f.deps)).state,'closed');
 });
+test('正式登记后，首句中间夹入文字也拒绝接手',async t=>{
+  const f=fixture(t,'agy',true,false,true);
+  await f.review();
+  const contents=fs.readFileSync(f.inputFile,'utf8');
+  fs.writeFileSync(f.inputFile,contents.replace('核验双命名','用户核验双命名'));
+  await assert.rejects(f.review(),/原生交接指令与待接记录不符/);
+});
+
+test('原生首句夹杂用户输入时拒绝接手',async t=>{
+  for (const combined of [false,true]) {
+    const f=fixture(t,'agy',true,true,combined);
+    const contents=fs.readFileSync(f.inputFile,'utf8');
+    fs.writeFileSync(f.inputFile,contents.replace('26;2$y','26;2$y用户'));
+    await assert.rejects(f.review(),/待接记录与原生首句不符/);
+    assert.deepEqual(f.state.commands,[]);
+  }
+});
+
 test('AGY exact delivered pending request can be reviewed and published once by successor',async t=>{
   const f=fixture(t,'agy',true,true);
   const ticket=await f.review();
