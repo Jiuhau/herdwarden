@@ -50,11 +50,12 @@ test('名单里的客户端都起不到真的：写全路径的不存在，只�
     return capture({ ...plan, env: { ...Object.fromEntries(rest), PATH: process.env.PATH, ...more }, timeoutMs: 20_000 });
   };
   const accounts = mergeAccounts([], registered);
-  assert.ok(accounts.some(account => account.launcher === 'codex'), '默认只写名字的');
+  assert.ok(accounts.some(account => account.launcher.endsWith('/codex')));
   // 总闸只看名字和全路径就先拦下的，也是起不到
-  for (const account of accounts) { const { code, stderr } = await run(account).catch(error => ({ code: error instanceof RealPathError ? 127 : null, stderr: error.message })); assert.ok([126, 127].includes(code), `${account.id} ${code} ${stderr}`); }
+  for (const account of accounts) { const { code, stderr } = await run(account).catch(error => ({ code: error instanceof RealPathError ? 127 : null, stderr: error.message })); assert.ok([126, 127].includes(code) || (code === 64 && account.launcher.endsWith('.ps1') && !existsSync(account.launcher)), `${account.id} ${code} ${stderr}`); }
   // 对照：目录留在 PATH 里就会起到，去掉就起不到
-  const codex = pick('main-codex')[0];
+  const codex = mergeAccounts([], { accounts: [{ ...registered.accounts.find(a => a.id === 'main-codex'), launcher: undefined }] })[0];
+  assert.equal(codex.launcher, 'codex');
   assert.equal((await run(codex, env)).code, 0); assert.equal(readFileSync(trace, 'utf8').trim(), 'codex');
   hideReal(env); assert.equal((await run(codex, env)).code, 127);
 });
@@ -868,4 +869,23 @@ test('线路没查出来不算断线：旧读数和原因照给，下一批立�
   const [row] = await run();
   assert.equal(row.entry.failure.kind, 'rate_limit');
   assert.equal(calls, 3);
+});
+
+test('额度入口按覆盖、登记、默认顺序选择，换入口后旧读数失效', async t => {
+  const { readingKey } = await import('../lib/evidence.mjs');
+  const { directory } = fixture(t);
+  const launcher = join(directory, 'entry');
+  writeFileSync(launcher + '.cmd', '@exit /b 1');
+  const item = { ...registered.accounts.find(a => a.id === 'main-codex'), launcher };
+  const account = mergeAccounts([], { accounts: [item] })[0];
+  const override = mergeAccounts([{ id: item.id, launcher: 'override' }], { accounts: [item] })[0];
+  assert.equal(account.launcher, launcher);
+  assert.equal(override.launcher, 'override');
+  assert.notEqual(readingKey({}, account, []), readingKey({}, override, []));
+  if (process.platform === 'win32') {
+    const plan = launcherCommand({}, account, ['app-server']);
+    assert.match(plan.command, /cmd.exe$/i);
+    assert.ok(plan.args.join(' ').includes('entry.cmd'));
+    assert.equal(plan.args.join(' ').split('app-server').length, 2);
+  }
 });

@@ -156,8 +156,11 @@ export function windowProcesses(raw, w, { herdr, list, agySince, own, bare }) {
   if (!info || info.pane_id !== w.paneId) return null;
   // 还没有会话编号的一次都没对话过，也就没有运行快照可查，只看下面的进程树。
   const quiet = agentOf(w.client).window?.quiet;
-  if (agySince !== undefined && quiet && w.sessionId &&
-      !quiet({ cacheDir: agyCacheDir, sessionId: w.sessionId, since: agySince, turnAt: nativeSample(w)?.at })) return null;
+  if (agySince !== undefined && quiet && w.sessionId) {
+    const status = quiet({ cacheDir: agyCacheDir, sessionId: w.sessionId, since: agySince, turnAt: nativeSample(w)?.at });
+    if (typeof status === 'string') throw Object.assign(Error(status), { code: 'MISSING_IDLE_EVIDENCE' });
+    if (status !== true) return null;
+  }
   const shared = verifiedSharedCodexProcess({ pane: raw, processInfo: info });
   const all = list([info.shell_pid, ...(shared ? [shared.serverPid, shared.wrapperPid] : [])]);
   if (!all) return null;
@@ -272,6 +275,10 @@ export function createInspector({ herdr, store, sleep = wait, screen = visibleSc
     const strange = agentOf(w.client).id && !agentOf(w.client).window?.process ? `（${unsupported(w.client, '认自己的进程')}，可能只是它自带的服务）` : '';
     for (const kind of processKinds(found)) {
       const hit = (found?.workloads ?? []).filter(p => (kind === 'process') === !p.unreadable);
+      if (failure?.code === 'MISSING_IDLE_EVIDENCE') {
+        add(kind, failure.message, ['?']);
+        continue;
+      }
       add(kind, (kind === 'process' ? '还有后台进程：' : '后台进程无法确认：') + (hit.map(p => p.name || p.pid).join(', ') || '未知') + strange,
         hit.length ? [...new Set(hit.map(p => processKey(p.top ?? p)))] : ['?']);
     }

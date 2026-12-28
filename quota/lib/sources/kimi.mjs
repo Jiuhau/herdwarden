@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { observeQuery } from '../events.mjs';
-import { accountEnv } from '../process.mjs';
+import { launcherCommand } from '../process.mjs';
 import { parseJson } from '../state.mjs';
 import { hasReading, quotaWindow, toTime } from '../windows.mjs';
 import { getJson } from './https.mjs';
@@ -117,8 +117,8 @@ export function readLocalAccount(command, timeoutMs, context = {}) {
 
 // One run of the client answers the login check and renews the token.
 export const localAccount = (context, account) => readLocalAccount({
-  command: account.launcher, args: ['web', '--json', '--no-open', '--port', '0'],
-  env: accountEnv(account), cwd: context.directory
+  ...launcherCommand(context.config, account, ['web', '--json', '--no-open', '--port', '0']),
+  cwd: context.directory
 }, context.left(20_000), context);
 
 export const readLogin = context => context.localAccount();

@@ -263,7 +263,10 @@ export default {
   quiet({ cacheDir, sessionId, since, turnAt }) {
     let snap;
     try { snap = JSON.parse(fs.readFileSync(path.join(cacheDir(), 'runtime-' + sessionId + '.json'), 'utf8')); }
-    catch { return false; }
+    catch (e) {
+      if (e.code === 'ENOENT') return '缺少 agy 状态栏数据，旧窗要手动关';
+      return false;
+    }
     return snap.version === 1 && snap.conversationId === sessionId && Boolean(snap.known) && Number.isFinite(snap.ts) &&
       snap.ts >= since && snap.ts <= Date.now() + 1000 && Boolean(snap.backgroundIdle) &&
       snap.taskCount === 0 && snap.runningSubagents === 0 && snap.agentState === 'idle' && snap.ts >= turnAt;
