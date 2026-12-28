@@ -1,0 +1,80 @@
+import '../../../test/guarded.mjs';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { agyEmptyComposer } from '../../../../src/agents/agy-screen.mjs';
+import { agyHandoffDelivery } from './agy-handoff.mjs';
+import { windowNameCommand } from '../../../bin/window-naming.mjs';
+import { resolveAgyModel } from './agy_model.mjs';
+
+const empty = '────────────────\n>\n────────────────\nGemini 4 Neon（high）';
+const to = { paneId: 'w1:p2', tabId: 'w1:t1', workspaceId: 'w1', terminalId: 'term-agy', client: 'agy', sessionId: 'agy-fixture' };
+const name = '续2·交接';
+const text = '【自动交接】正文';
+const input = content => ({ type: 'USER_INPUT', status: 'DONE', content });
+const boot = input('只做启动命名。请运行 ' + windowNameCommand(name) + '。不要读取任务，不要执行其它操作，简短回复命名结果后停下。');
+function fixture({ submit = () => {}, state = () => 'idle' } = {}) {
+  let reads = 0, ms = 0, sends = 0;
+  const log = [boot, { type: 'PLANNER_RESPONSE', status: 'DONE' }];
+  const run = agyHandoffDelivery({ to, name, check() {}, clock: () => ms, wait: async n => { ms += n; },
+    read: () => log,
+    herdr: (group, command, pane, ...args) => {
+      assert.equal(group, 'agent');
+      assert.equal(pane, to.paneId);
+      if (command === 'get') return { result: { agent: {
+        pane_id: to.paneId, tab_id: to.tabId, workspace_id: to.workspaceId, terminal_id: to.terminalId, agent: 'agy',
+        agent_session: { kind: 'id', source: 'herdr:antigravity_cli', agent: 'agy', value: to.sessionId },
+        state_change_seq: 20, agent_status: state(++reads), interactive_ready: true, focused: false,
+      } } };
+      if (command === 'read') return empty;
+      assert.equal(command, 'prompt');
+      assert.deepEqual(args, [text]);
+      sends++;
+      submit(log);
+    },
+  });
+  return { run: () => run.submit(text, { readyMs: 2000, receiptMs: 1500 }), sends: () => sends };
+}
+
+test('the active agy composer must be empty, not an old prompt or a draft', () => {
+  assert.equal(agyEmptyComposer(empty), true);
+  assert.equal(agyEmptyComposer(empty + '\n────────────────\n> draft\n────────────────\nGemini 4 Neon'), false);
+  assert.equal(agyEmptyComposer('>\nGemini 4 Neon'), false);
+});
+
+test('wait until the naming turn is idle, then accept only the exact native input', async () => {
+  const f = fixture({ state: reads => reads <= 2 ? 'working' : 'idle', submit: log => log.push(input(text)) });
+  await f.run();
+  assert.equal(f.sends(), 1);
+});
+
+test('a write error with an exact native receipt still counts as a single delivery', async () => {
+  const f = fixture({ submit: log => { log.push(input(text)); throw Error('ambiguous write'); } });
+  await f.run();
+  assert.equal(f.sends(), 1);
+});
+
+test('no native receipt or a partial input never causes an automatic second submission', async () => {
+  for (const [submit, pattern] of [[() => {}, /未核到原生回执/], [log => log.push(input(text.slice(0, -1))), /不同或多条/]]) {
+    const f = fixture({ submit });
+    await assert.rejects(f.run(), pattern);
+    assert.equal(f.sends(), 1);
+  }
+});
+
+test('native model display labels select their exact catalog ID, including non-slug labels',()=>{
+  const catalog=[['gemini-pro-orchestrator-neon','Orchestrator (Neon)'],
+    ['gemini-pro-orchestrator','Orchestrator (Carbon)'],['gemini-4-neon-medium','Gemini 4 Neon (Medium)']];
+  assert.deepEqual(resolveAgyModel('Orchestrator (Neon)',null,{catalog}).args,['--model','gemini-pro-orchestrator-neon']);
+  assert.deepEqual(resolveAgyModel('Gemini 4 Neon (Medium)',null,{catalog}).args,['--model','gemini-4-neon','--effort','medium']);
+  assert.throws(()=>resolveAgyModel('unknown',null,{catalog}),/不认模型/);
+  assert.throws(()=>resolveAgyModel('Orchestrator (Neon)',null,{catalog:[...catalog,['another','Orchestrator (Neon)']]}),/不唯一/);
+});
+
+test('命名那句补投过一次的续窗照样能投；换了别的话还是不投', async () => {
+  for (const [extra, ok] of [[boot, true], [input('随便说一句'), false]]) {
+    const log = [boot, { type: 'PLANNER_RESPONSE', status: 'DONE' }, extra, { type: 'PLANNER_RESPONSE', status: 'DONE' }];
+    const f = agyHandoffDelivery({ to, name, check() {}, read: () => log, herdr: (_, command) => (command === 'read' ? empty : { result: { agent: { pane_id: to.paneId, tab_id: to.tabId, workspace_id: to.workspaceId,
+      terminal_id: to.terminalId, agent: 'agy', agent_session: { kind: 'id', source: 'herdr:antigravity_cli', agent: 'agy', value: to.sessionId }, agent_status: 'idle', interactive_ready: true, focused: false } } }) });
+    if (ok) { f.ready(); assert.deepEqual(f.history().messages, []); } else assert.throws(() => f.ready(), /已有后续输入/);
+  }
+});

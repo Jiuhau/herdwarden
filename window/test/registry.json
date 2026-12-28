@@ -1,0 +1,361 @@
+{
+  "schema": 1,
+  "_说明": "测试用的虚构总登记：账号、路径都是假的。",
+  "clients": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "CLAUDE_CONFIG_DIR",
+        "herdrSource": "herdr:claude",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "effortFlag": true,
+        "defaultModel": "sonnet",
+        "refusalModel": "claude-opus-5",
+        "legacyHomes": [
+          "X:/users/someone/.claude"
+        ],
+        "programs": [
+          "X:/users/someone/.local/bin/claude.exe"
+        ]
+      },
+      "models": [
+        {
+          "id": "haiku",
+          "efforts": []
+        },
+        {
+          "id": "sonnet",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "id": "opus",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "id": "claude-opus-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "modelSource": "static"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "CODEX_HOME",
+        "herdrSource": "herdr:codex",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "effortFlag": true,
+        "defaultModel": "gpt-6.1-sol",
+        "contextReminders": [
+          {
+            "model": "gpt-6.1-sol",
+            "efforts": [
+              "high",
+              "xhigh"
+            ],
+            "first": 300000
+          }
+        ],
+        "programs": [
+          "X:/tools/npm-global/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+        ]
+      },
+      "models": [],
+      "modelSource": "codex-models-cache"
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": null,
+        "herdrSource": "herdr:antigravity_cli",
+        "aliases": [
+          "antigravity-cli"
+        ],
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "effortFlag": true,
+        "defaultModel": "gemini-4-neon",
+        "meteredModelPrefix": "gemini-",
+        "programs": [
+          "X:/tools/agy/bin/agy.exe"
+        ]
+      },
+      "models": [],
+      "modelSource": "agy-cli"
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "KIMI_CODE_HOME",
+        "herdrSource": "herdr:kimi",
+        "efforts": [],
+        "effortFlag": false,
+        "defaultModel": null,
+        "programs": [
+          "X:/tools/kimi-code/bin/kimi.exe"
+        ]
+      },
+      "models": [],
+      "modelSource": "kimi-config"
+    },
+    {
+      "id": "dsh",
+      "label": "DeepSeek Harness",
+      "capabilities": {
+        "dispatch": false,
+        "homeEnv": null,
+        "efforts": [],
+        "effortFlag": false,
+        "defaultModel": null,
+        "programs": [
+          "X:/DeepSeek Harness/DeepSeek Harness.exe"
+        ]
+      },
+      "models": [],
+      "modelSource": "none"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "team-claude",
+      "client": "claude",
+      "label": "team-claude",
+      "command": "claude-a",
+      "launcher": "X:/users/someone/.local/ai-route-bin/claude",
+      "home": "X:/AppData/claude-team",
+      "args": [],
+      "env": {
+        "CLAUDE_CONFIG_DIR": "X:/AppData/claude-team"
+      },
+      "route": "office",
+      "quotaSource": "claude-oauth-usage",
+      "dispatch": "named",
+      "confirmRule": "confirm-outside-auto",
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      },
+      "lastSchedule": {
+        "rules": [
+          {
+            "days": [
+              1
+            ],
+            "mode": "auto"
+          }
+        ],
+        "otherwise": "named",
+        "text": "周一 自动；其他时间点名才用"
+      }
+    },
+    {
+      "id": "extra-claude",
+      "client": "claude",
+      "label": "extra-claude",
+      "command": "claude-b",
+      "launcher": "X:/users/someone/.local/ai-route-bin/claude",
+      "home": "X:/AppData/claude-extra",
+      "args": [],
+      "env": {
+        "CLAUDE_CONFIG_DIR": "X:/AppData/claude-extra"
+      },
+      "route": "office",
+      "quotaSource": "claude-oauth-usage",
+      "dispatch": "named",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      },
+      "lastSchedule": {
+        "rules": [
+          {
+            "days": [
+              2
+            ],
+            "mode": "auto"
+          }
+        ],
+        "otherwise": "named",
+        "text": "周二 自动；其他时间点名才用"
+      }
+    },
+    {
+      "id": "main-codex",
+      "client": "codex",
+      "label": "main-codex",
+      "command": "codex-a",
+      "launcher": "X:/users/someone/.local/bin/codex",
+      "home": "X:/users/someone/.codex",
+      "args": [],
+      "env": {
+        "CODEX_HOME": "X:/users/someone/.codex"
+      },
+      "route": "proxy",
+      "quotaSource": "codex-rollout",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      }
+    },
+    {
+      "id": "main-agy",
+      "client": "agy",
+      "label": "main-agy",
+      "command": "agya",
+      "launcher": "X:/tools/agy/agy",
+      "home": "X:/users/someone/.gemini",
+      "args": [],
+      "env": {},
+      "route": "proxy",
+      "quotaSource": "agy-usage",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      }
+    },
+    {
+      "id": "team-agy",
+      "client": "agy",
+      "label": "team-agy",
+      "command": "agyb",
+      "launcher": "X:/tools/agy/agy",
+      "home": "X:/AppData/agy-team",
+      "args": [
+        "--gemini_dir=X:\\AppData\\agy-team"
+      ],
+      "env": {
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"
+      },
+      "route": "proxy",
+      "quotaSource": "agy-usage",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      }
+    },
+    {
+      "id": "main-kimi",
+      "client": "kimi",
+      "label": "main-kimi",
+      "command": "kimia",
+      "launcher": "X:/users/someone/.local/ai-route-bin/kimi",
+      "home": "X:/AppData/kimi-code",
+      "args": [],
+      "env": {
+        "KIMI_CODE_HOME": "X:/AppData/kimi-code"
+      },
+      "route": "direct",
+      "quotaSource": "kimi-usages",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      }
+    },
+    {
+      "id": "main-dsh",
+      "client": "dsh",
+      "label": "main-dsh",
+      "command": "dsh",
+      "launcher": "X:/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd",
+      "home": "X:/AppData/DeepSeekHarness",
+      "args": [],
+      "env": {},
+      "route": "direct",
+      "quotaSource": null,
+      "dispatch": "off",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": [
+          "desk-tools",
+          "agent_control"
+        ]
+      }
+    }
+  ]
+}

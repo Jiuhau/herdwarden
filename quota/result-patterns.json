@@ -1,0 +1,19 @@
+{
+  "refusal": [
+    "\\bI (?:can(?:not|['’]t)|won['’]t) (?:help|assist|comply|provide|participate)\\b",
+    "\\bI (?:am|['’]m) not (?:able|allowed) to (?:help|assist|comply|provide)\\b",
+    "\\bunable to (?:help|assist) with\\b",
+    "(?:不能|无法|不会)(?:帮[你您]|协助|提供|参与|满足)[，、：:\\s]*(?:这|该|你|您|相关)?",
+    "拒绝(?:执行|这个|该)"
+  ],
+  "quota": [
+    "\\b(?:usage_limit_reached|rate_limit_error|rate_limit_exceeded|resource_exhausted|quota_exceeded|insufficient_quota)\\b",
+    "\\b(?:usage|rate|quota|request|token|weekly|daily|five[- ]hour) (?:limit|quota) (?:reached|exceeded|exhausted)\\b",
+    "\\b(?:hit|reached|exceeded) (?:the |your |its )?(?:(?:usage|rate|weekly|daily|five[- ]hour) )?(?:limit|quota)\\b",
+    "\\b(?:quota|rate limit)(?: has been| is)? (?:reached|exceeded|exhausted)\\b",
+    "\\b(?:limit|quota) (?:will )?reset(?:s)? at\\b",
+    "\\b(?:HTTP|status(?: code)?|error(?: code)?)[:= ]+429\\b",
+    "\\b429 (?:too many requests|resource exhausted)\\b",
+    "(?:额度|用量|配额|请求次数)(?:已|已经)?(?:用完|耗尽|超限|上限)"
+  ]
+}

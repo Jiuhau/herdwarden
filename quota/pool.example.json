@@ -1,0 +1,7 @@
+{
+  "quotaCacheMinutes": 5,
+  "quotaErrorCooldownMinutes": 15,
+  "accounts": [
+    { "id": "main-agy", "quota": { "group": "Gemini Models" } }
+  ]
+}

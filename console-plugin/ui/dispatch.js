@@ -1,0 +1,463 @@
+// Dispatch page: how work is handed out, in the order it happens. Switching an account's permission goes through the registry's own command.
+'use strict';
+
+window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, apiPost, renderAgentIcon, topbar, isActive, openTask, askSchedule, askPrompt, board }) {
+  const $ = function (id) { return document.getElementById(id); };
+  const view = $('view-dispatch');
+  const PERMISSION = [['auto', '自动'], ['named', '点名才用'], ['off', '停用']];
+  const CATEGORIES = { dev: '开发', docs: '文档', reverse: '逆向', ui: '界面', memory: '内存', emulator: '模拟器', general: '一般', check: '检查', research: '调研', test: '测试', review: '审查', ops: '运维', bugfix: '修问题', frontend: '前端', routine: '日常', window: '窗口里直接聊' };
+  const VENDORS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', kimi: 'Kimi' };
+  const RECENT_SHOWN = 6;
+  const UNKNOWN = '没记模型'; // how old work without a recorded model was imported
+  const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+  const SMALL = 5; // fewer judged than this is a small sample; keep in step with scheduler/lib/outcomes.mjs
+  const OTHERS = [['unclearTask', '任务没写清'], ['external', '外部原因'], ['userChange', '用户改了要求'], ['unspecified', '未说明']];
+  const LEVELS = [['hard', '难'], ['normal', '普通'], ['easy', '简单'], [null, '没填']];
+  const BY_DIFFICULTY = 'outcome-by-difficulty'; // kept with the open rows: which way the table is split
+  const COUNTS = ['dispatched', 'judged', 'pending', 'firstPass', 'reworked', 'failed', 'rounds', 'ability', 'abilityInferred', 'inferred'].concat(OTHERS.map(function (o) { return o[0]; }));
+  const state = { data: null, error: '', loading: false, busy: false, open: new Set() };
+
+  function section(title, note, body) {
+    return '<section class="dispatch-section"><h2>' + title + '</h2>' + (note ? '<p class="dispatch-note">' + note + '</p>' : '') + body + '</section>';
+  }
+
+  // 三步一眼看完：每步一句话，把关规则缩成短句。规则要和 src/selection.mjs 对得上。
+  // 难度那一段整张来自接口（管家 src/difficulty.mjs），这里只排版。
+  function steps(d) {
+    const rules = [
+      '停用的号不派',
+      '点名才用的号，要附上你的原话',
+      '额度用完（不到 1%）的不派',
+      '低额度：某个周期剩不到 10%、又要两小时以后才重置的，先跳过；两小时内就重置的照派，名单写明可能中途用完',
+      d.skipOverride,
+      '额度读不到的、读数太旧的不因此拦下，挑号时排在最后；名单写为什么、上一次读到多少',
+      '难度、AI、模型、档位、理由缺一样就退回',
+      '活的难度和型号明显不配的退回，搭配见下面「难度和型号」',
+      '你排过的那类活：派给图外的、不满足条件的、或前面的步骤还有能用的，都退回，并告诉它现在该给谁；你当次点名的照样放行',
+      '同一个目录、同一台模拟器的活排队',
+      '图里设了同时最多几个的，满了就走下一步；合适的都满了就排队，谁先空出来谁接',
+      '后台任务不能再派活',
+      '设了「自定义」的号按当时的档算，各号的时间看下表'
+    ].filter(Boolean);
+    function card(n, title, body) {
+      return '<div class="flow-step"><div class="flow-head"><span class="flow-num">' + n + '</span><strong>' + title + '</strong></div>' + body + '</div>';
+    }
+    return section('一个活派给谁', '这是给你看的说明，不是提示词。',
+      '<div class="dispatch-flow">' +
+        card(1, 'AI 选', '<p>派活的窗口照「给 AI 的提示词」先定这活多难，再照那类活的图挑哪个号、哪个模型、什么档位，写上理由。你点名就照你的。</p>') +
+        card(2, '程序把关', '<p class="flow-sub">不合格就退回重选</p><ul>' + rules.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>') +
+        card(3, '程序挑号', '<p>照上面的图一步一步往后找，前一步没人能接才走下一步。并行的几个，快重置、用不完的先接，其余按剩余额度分，剩得多、手上活少的先接；读不到的排最后。没排过的照默认分工。</p>') +
+      '</div>' + difficultyNote(d.difficulty));
+  }
+
+  function difficultyNote(x) {
+    if (!x) return '';
+    const note = function (text) { return '<p class="dispatch-note">' + text + '</p>'; };
+    return '<div class="flow-step dispatch-difficulty"><strong>难度和型号</strong><ul>' + x.levels.map(function (l) {
+      return '<li><b>' + esc(l.name) + '</b>' + (l.what ? '（' + esc(l.what) + '）' : '') + '：能用' + esc(l.allowed.join('；')) + '。其余退回。</li>';
+    }).join('') + '</ul>' + x.notes.map(function (n) { return note(esc(n)); }).join('') +
+      note('被退回时：' + esc(x.refused) + '。') +
+      (x.override ? note('你当次点名要越过时：' + esc(x.override) + '。') : '') + '</div>';
+  }
+
+  // What applies right now; with custom hours the scheduler works it out.
+  function modeOf(a) { return a.schedule ? a.mode : a.dispatch; }
+
+  function nowText(a) {
+    const mode = a.mode || modeOf(a); // the list's permission also covers accounts held back until you agree
+    if (mode === 'off' || !a.canDispatch) return '<span class="muted">不派活</span>';
+    if (a.available === null) return '<span class="muted">读不到</span>';
+    if (!a.available) return '<span class="bad">派不了：' + esc(a.blocked) + '</span>';
+    if (mode === 'named') return '<span class="warn">要你点名</span>';
+    if (a.needsConfirm) return '<span class="warn">今天要你同意' + esc(a.confirmNote || '') + '</span>';
+    return a.hint && a.hint.skip ? '<span class="warn">先跳过</span>' : '<span class="good">可以派</span>';
+  }
+
+  // The list's own words: quota marks for an account that can be used, and why a reading is missing or old.
+  function marksOf(a) {
+    const hint = a.available && a.hint || {};
+    return [hint.skip, hint.use_first, hint.caution, a.quotaText, a.schedule, a.notice]
+      .filter(Boolean).map(function (x) { return '<small>' + esc(x) + '</small>'; }).join('');
+  }
+
+  function modelsOf(a) {
+    const list = (a.models || []).filter(function (m) { return m.grade; });
+    return !a.canDispatch || !list.length ? '' : '<div class="muted">' + list.map(function (m) { return esc(m.model + '·' + m.grade); }).join('、') + '</div>';
+  }
+
+  function accounts(d) {
+    return section('每个号现在能不能派', '自动：AI 可以自己选它。点名才用：你说了用它才派。停用：不派。自定义：跟 AI 说一句，定好什么时间用哪一档。',
+      '<div class="dispatch-accounts">' + d.accounts.map(function (a) {
+        const tag = a.label !== a.vendor ? a.command || a.label : '';
+        return '<div class="dispatch-account">' + renderAgentIcon({ tool: a.client, name: a.vendor }) +
+          '<div class="who"><strong>' + esc(a.vendor) + '</strong>' + (tag ? ' <span class="agent-account">' + esc(tag) + '</span>' : '') + '</div>' +
+          '<div class="left">' + a.quota.map(function (w) { return esc(w.label) + ' ' + (w.left == null ? '未知' : Math.floor(w.left) + '%'); }).join(' · ') + modelsOf(a) + '</div>' +
+          '<div class="now">' + nowText(a) + marksOf(a) + '</div>' +
+          (a.canDispatch ? '<div class="access-dispatch" role="group" aria-label="' + esc(a.vendor + ' ' + tag) + ' 的派活权限">' + PERMISSION.map(function (p) {
+            const on = !a.schedule && a.dispatch === p[0];
+            return '<button type="button" class="seg-btn' + (on ? ' active' : '') + '" data-permission="' + p[0] + '" data-account="' + esc(a.id) + '" aria-pressed="' + on + '"' + (state.busy ? ' disabled' : '') + '>' + p[1] + '</button>';
+          }).join('') + '<button type="button" class="seg-btn' + (a.schedule ? ' active' : '') + '" data-schedule="' + esc(a.id) + '" aria-pressed="' + !!a.schedule + '"' + (state.busy ? ' disabled' : '') + '>自定义</button></div>' : '<div class="muted no-entry">没有派活入口</div>') + '</div>';
+      }).join('') + '</div>');
+  }
+
+  function prompts(d) {
+    return section('给 AI 的提示词', 'AI 挑人时真正读的就是下面这几段，点开看原文。想改就点右边，跟 AI 说一句。',
+      d.prompts.map(function (p, i) {
+        const key = 'prompt-' + i;
+        return '<details class="dispatch-prompt" data-fold="' + key + '"' + (state.open.has(key) ? ' open' : '') + '><summary><strong>' + esc(p.title) + '</strong><span>' + esc(p.error || p.when) + '</span><button type="button" class="btn btn-sm btn-secondary" data-edit-prompt="' + esc(p.id) + '">跟 AI 说，改这段</button></summary>' +
+          (p.text ? '<pre>' + esc(p.text) + '</pre>' : '') + '<p class="dispatch-note">原文在 ' + esc(p.path) + '</p></details>';
+      }).join(''));
+  }
+
+  function recent(d) {
+    if (!d.recent.length) return section('最近派的活', '', '<p class="dispatch-note">' + (d.error ? '现在读不到。' : '还没派过。') + '</p>');
+    const all = state.open.has('recent');
+    return section('最近派的活', '看它实际选了谁、为什么。点一条看详情。',
+      '<div class="dispatch-recent">' + d.recent.slice(0, all ? d.recent.length : RECENT_SHOWN).map(function (t) {
+        return '<button type="button" class="dispatch-task" data-open-task="' + esc(t.id) + '">' +
+          '<span class="top"><strong>' + esc(t.name) + '</strong><span class="muted">' + esc(t.statusText) + ' · ' + esc(formatClock(t.at)) + '</span></span>' +
+          '<span class="pick">' + esc([accountName(d, t.account), t.model, t.effort].filter(Boolean).join(' · ')) + '</span>' +
+          (t.byUser ? '<span>AI 说是你点名的，引的原话：“' + esc(t.quote || '') + '”</span>' : '<span>AI 自己选的</span>') +
+          '<span>理由：' + esc(t.reason || '没写') + '</span></button>';
+      }).join('') + '</div>' + (d.recent.length > RECENT_SHOWN && !all ? '<button type="button" class="more-btn" data-show-all="recent">再看 ' + (d.recent.length - RECENT_SHOWN) + ' 条</button>' : ''));
+  }
+
+  function accountName(d, id) {
+    const a = d.accounts.find(function (x) { return x.id === id; });
+    return !a ? id : a.label !== a.vendor ? a.vendor + ' ' + (a.command || a.label) : a.vendor;
+  }
+
+  // One line per model over all kinds of work; the kinds and the reasons are one click away.
+  function byModel(rows) {
+    const models = new Map();
+    rows.forEach(function (r) {
+      const key = r.client + '/' + r.model;
+      const m = models.get(key) || { key: key, client: r.client, model: r.model, sent: 0, refused: 0, partial: 0, inWindow: 0, kinds: [] };
+      m.sent += r.dispatched;
+      m.refused += r.refused;
+      m.partial += r.partial;
+      m.inWindow += r.inWindow || 0;
+      if (r.dispatched) m.kinds.push(r);
+      models.set(key, m);
+    });
+    return Array.from(models.values());
+  }
+
+  function sum(list, key) { return list.reduce(function (n, x) { return n + x[key]; }, 0); }
+  function share(x) { const n = x.refused + x.partial; return !x.sent ? '' : !n ? '0%' : (n / x.sent * 100 < 1 ? '不到 1' : Math.round(n / x.sent * 100)) + '%'; }
+
+  function refusalRow(d, m) {
+    const key = 'refused-' + m.key;
+    const open = state.open.has(key);
+    const no = m.refused + m.partial;
+    const list = (d.refused || []).filter(function (r) { return r.client === m.client && r.model === m.model; });
+    return '<div class="refusal-model' + (open ? ' open' : '') + '"><button type="button" class="refusal-row" data-toggle="' + esc(key) + '" aria-expanded="' + open + '">' +
+        '<span class="name">' + (m.model === UNKNOWN ? '早期的，没记下模型' : esc(m.model)) + '</span><span>' + m.sent + ' 次</span><span class="' + (no ? 'bad' : 'muted') + '">' + no + ' 次</span>' +
+        '<span class="share"><i style="width:' + (m.sent ? Math.min(100, no / m.sent * 100) : 0) + '%"></i></span><span>' + share(m) + '</span>' +
+        '<span class="' + (m.inWindow ? 'warn' : 'muted') + '">' + (m.inWindow ? m.inWindow + ' 次' : '—') + '</span></button>' +
+      (open ? '<div class="refusal-more"><p>' + m.kinds.slice().sort(function (a, b) { return b.dispatched - a.dispatched; }).map(function (k) {
+        const n = k.refused + k.partial;
+        return esc(CATEGORIES[k.category] || k.category) + ' ' + k.dispatched + ' 次' + (n ? '<span class="bad">，拒 ' + n + '</span>' : '');
+      }).join(' · ') + '</p>' + list.map(function (r) {
+        return '<div class="refusal-one"><span class="muted">' + esc(formatClock(r.at)) + ' · ' + (r.inWindow ? '窗口里' : esc(CATEGORIES[r.category] || r.category) + ' · ' + (r.partial ? '做了一部分' : '整个不做')) +
+          (r.doneBy ? ' · 后来由 ' + esc(r.doneBy) + ' 做成' : '') + '</span>' + esc(r.reason) + '</div>';
+      }).join('') + (list.length ? '' : '<p class="muted">没拒绝过。</p>') + '</div>' : '') + '</div>';
+  }
+
+  function refusals(d) {
+    const models = byModel(d.refusals);
+    if (!models.length) return section('谁拒绝过什么', '', '<p class="dispatch-note">' + (d.error ? '现在读不到。' : '还没派过活。') + '</p>');
+    const whole = sum(models, 'refused');
+    const partial = sum(models, 'partial');
+    const chat = sum(models, 'inWindow');
+    const clients = Array.from(new Set(models.map(function (m) { return m.client; }))).map(function (c) {
+      const list = models.filter(function (m) { return m.client === c; }).sort(function (a, b) { return (a.model === UNKNOWN) - (b.model === UNKNOWN) || b.sent - a.sent || b.inWindow - a.inWindow; });
+      return { client: c, list: list, sent: sum(list, 'sent'), refused: sum(list, 'refused'), partial: sum(list, 'partial'), inWindow: sum(list, 'inWindow') };
+    }).sort(function (a, b) { return b.sent - a.sent; });
+    return section('谁拒绝过什么', '一共安排 <strong>' + sum(models, 'sent') + '</strong> 次，拒绝 <strong>' + (whole + partial) + '</strong> 次：' + whole + ' 次整个不做，' + partial + ' 次做了一部分。' +
+      (chat ? '另外，你直接聊的窗口里有 ' + chat + ' 次，不算进比例。' : '') + '点一行看每次的理由。派同类的活时会带给 AI 参考，不会因此自动排除谁。',
+      '<div class="refusal-board"><div class="refusal-row head"><span class="name">模型</span><span>安排</span><span>拒绝</span><span></span><span>占比</span><span>窗口里拒绝</span></div>' + clients.map(function (c) {
+        return '<div class="refusal-client">' + renderAgentIcon({ tool: c.client, name: c.client }) + '<strong>' + esc(VENDORS[c.client] || c.client) + '</strong><span class="muted">安排 ' + c.sent + ' 次，拒绝 ' + (c.refused + c.partial) + ' 次' + (c.sent ? '，占 ' + share(c) : '') + '</span></div>' +
+          c.list.map(function (m) { return refusalRow(d, m); }).join('');
+      }).join('') + '</div>');
+  }
+
+  // ---- work that was not done well enough ----
+  function modelName(m) { return m === UNKNOWN ? '早期的，没记下模型' : m; }
+  function effortName(e) { return e === 'none' ? '不分档位' : e; }
+  function kindName(c) { return CATEGORIES[c] || c; }
+  // 合并几类活时用次数重新相除，不平均各类的占比；算法同接口
+  function rateOf(x) { return x.judged ? Math.round(x.ability / x.judged * 1000) / 10 : null; }
+  function able(x, rate) { return rate == null ? '—' : x.ability + ' 次 · ' + rate + '%'; }
+  function few(small) { return small ? '<small class="muted">次数还少</small>' : ''; }
+  function guessed(n) { return n ? '<small class="muted">其中 ' + n + ' 次是旧记录推断</small>' : ''; }
+
+  function levelOf(x) { return LEVELS.findIndex(function (l) { return l[0] === (x.difficulty || null); }); }
+
+  // split: rows that carry a difficulty stay apart by it
+  function byLevel(rows, split) {
+    const levels = new Map();
+    rows.forEach(function (r) {
+      const key = [r.client, r.model, r.effort].concat(split ? [r.difficulty || 'none'] : []).join('/');
+      let m = levels.get(key);
+      if (!m) {
+        m = { key: key, client: r.client, model: r.model, effort: r.effort, split: split, difficulty: r.difficulty || null, kinds: [] };
+        COUNTS.forEach(function (c) { m[c] = 0; });
+        levels.set(key, m);
+      }
+      COUNTS.forEach(function (c) { m[c] += r[c] || 0; });
+      m.kinds.push(r);
+    });
+    return Array.from(levels.values());
+  }
+
+  function raiseBox(rows) {
+    const list = rows.filter(function (r) { return r.raiseEffort; });
+    if (!list.length) return '<p class="outcome-none">建议加档：没有。</p>';
+    return '<div class="outcome-raise"><strong>建议加档</strong><ul>' + list.map(function (r) {
+      return '<li><b>' + esc(kindName(r.category)) + '</b>活：' + esc(VENDORS[r.client] || r.client) + ' 的 ' + esc(modelName(r.model)) + '，' + esc(effortName(r.effort)) + ' 档。' +
+        r.judged + ' 次有结论，<span class="bad">' + r.ability + ' 次能力不够（' + r.rate + '%）</span>' + (r.abilityInferred ? '<span class="muted">，其中 ' + r.abilityInferred + ' 次是旧记录推断</span>' : '') + '</li>';
+    }).join('') + '</ul></div>';
+  }
+
+  function doer(b) { return [VENDORS[b.client] || b.client, b.model, b.effort === 'none' ? '' : b.effort].filter(Boolean).join(' · '); }
+
+  function reworkList(r) {
+    return '<ol class="outcome-rounds">' + r.reworks.map(function (w) {
+      return '<li><span class="muted">' + esc(formatClock(w.at)) + ' · ' + esc(w.causeLabel) + (w.retry ? ' · 换人重派' : '') + '</span>' + esc(w.detail || '没写说明') + '</li>';
+    }).join('') + '</ol>';
+  }
+
+  function caseOf(r) {
+    const rounds = r.reworks;
+    // the verdict's own words, unless a round below already says them
+    const said = !rounds ? esc(r.detail || '没写哪里不行')
+      : r.detail && !rounds.some(function (w) { return w.detail === r.detail; }) ? esc(r.detail)
+        : rounds.length ? '' : '没写哪里不行';
+    return '<div class="refusal-one"><span class="muted">' + esc(formatClock(r.at)) + ' 派 · ' + esc(kindName(r.category)) + ' · ' + esc(r.verdictLabel) +
+      (rounds && r.causeLabel ? ' · ' + esc(r.causeLabel) : '') +
+      (r.sourceLabel || !rounds ? ' · <span class="source' + (r.source === 'inferred' ? ' guess' : '') + '">' + esc(r.sourceLabel) + '</span>' : '') +
+      (r.doneBy ? ' · 后来由 ' + esc(doer(r.doneBy)) + ' 做成' : '') + '</span><strong>' + esc(r.name) + '</strong>' +
+      (rounds ? ' <span class="outcome-count">返工 ' + rounds.length + ' 轮</span>' : '') +
+      (said ? '<br>' + said : '') + (rounds && rounds.length ? reworkList(r) : '') + '</div>';
+  }
+
+  function missing(m, items) {
+    const isAbility = function (x) { return x.cause === undefined || x.cause === 'ability'; }; // an older list only held these
+    if (m.ability > items.filter(isAbility).length) return '还有 ' + (m.ability - items.filter(isAbility).length) + ' 条较早的没列出。';
+    const listed = items.reduce(function (n, r) { return n + (r.reworks ? r.reworks.length : 0); }, 0);
+    if (items.some(function (r) { return r.reworks; }) && m.rounds > listed) return '还有 ' + (m.rounds - listed) + ' 轮较早的返工没列出。';
+    const any = m.ability || items.some(function (r) { return (r.reworks || []).some(function (w) { return w.cause === 'ability'; }); });
+    return any ? '' : '没有因为能力不够出的问题。';
+  }
+
+  function levelMore(o, m) {
+    const kinds = m.kinds.slice().sort(function (a, b) { return b.ability - a.ability || b.dispatched - a.dispatched; }).map(function (k) {
+      return '<li><b>' + esc(kindName(k.category)) + '</b> 派 ' + k.dispatched + ' 次，一次做成 ' + k.firstPass + '，返工后做成 ' + k.reworked + '，没做成 ' + k.failed + '，能力不够 ' +
+        (k.rate == null ? '还没结论' : '<span class="' + (k.ability ? 'bad' : 'muted') + '">' + able(k, k.rate) + '</span>') +
+        (k.pending ? '，还没结论 ' + k.pending : '') + (k.rounds === undefined ? '' : '，返工 ' + k.rounds + ' 轮') + (k.raiseEffort && !m.split ? ' <span class="warn">建议加档</span>' : '') + (k.smallSample && k.judged ? ' <small class="muted">次数还少</small>' : '') + '</li>';
+    }).join('');
+    const items = o.items.filter(function (r) { return r.client === m.client && r.model === m.model && r.effort === m.effort && (!m.split || levelOf(r) === levelOf(m)); });
+    const others = OTHERS.filter(function (x) { return m[x[0]]; }).map(function (x) { return x[1] + ' ' + m[x[0]] + ' 次'; });
+    const rest = missing(m, items);
+    return '<div class="refusal-more"><ul class="outcome-kinds">' + kinds + '</ul>' + items.map(caseOf).join('') + (rest ? '<p class="muted">' + rest + '</p>' : '') +
+      (others.length ? '<p class="muted">其他原因（不算模型的）：' + others.join('，') + '。</p>' : '') + '</div>';
+  }
+
+  function levelRow(o, m, rounds) {
+    const key = 'outcome-' + m.key;
+    const open = state.open.has(key);
+    const rate = rateOf(m);
+    const raise = !m.split && m.kinds.some(function (k) { return k.raiseEffort; }); // the rule counts all difficulties together
+    return '<div class="refusal-model' + (open ? ' open' : '') + '"><button type="button" class="refusal-row outcome-row' + (rounds ? ' with-rounds' : '') + '" data-toggle="' + esc(key) + '" aria-expanded="' + open + '">' +
+        '<span class="name">' + esc(modelName(m.model)) + ' <span class="level">' + esc(effortName(m.effort)) + '</span>' + (m.split ? ' <span class="difficulty">难度：' + LEVELS[levelOf(m)][1] + '</span>' : '') + (raise ? ' <span class="warn">建议加档</span>' : '') + '</span>' +
+        '<span data-label="派了">' + m.dispatched + ' 次' + (m.pending ? '<small class="muted">' + m.pending + ' 次还没结论</small>' : '') + '</span>' +
+        '<span data-label="一次做成">' + m.firstPass + '</span><span data-label="返工后做成">' + m.reworked + '</span><span data-label="没做成">' + m.failed + '</span>' +
+        (rounds ? '<span data-label="返工轮数"><span class="' + (m.rounds ? '' : 'muted') + '">' + m.rounds + ' 轮</span></span>' : '') +
+        '<span data-label="能力不够"><span class="' + (m.ability ? 'bad' : 'muted') + '">' + able(m, rate) + '</span>' + guessed(m.abilityInferred) + few(m.judged && m.judged < SMALL) + '</span></button>' +
+      (open ? levelMore(o, m) : '') + '</div>';
+  }
+
+  function viewSwitch(split) {
+    const button = function (value, on, text) { return '<button type="button" class="seg-btn' + (on ? ' active' : '') + '" data-outcome-view="' + value + '" aria-pressed="' + on + '">' + text + '</button>'; };
+    return '<div class="segmented outcome-view" role="group" aria-label="统计怎么分">' + button('all', !split, '合计') + button('difficulty', split, '按难度') + '</div>';
+  }
+
+  function outcomes(d) {
+    const o = d.outcomes;
+    const title = '模型任务未完成统计';
+    const plainNote = function (text) { return section(title, '', '<p class="dispatch-note">' + text + '</p>'); };
+    if (d.error && (!o || o.state !== 'ok')) return plainNote('现在读不到。');
+    if (!o || o.state === 'old') return plainNote('调度程序重启后才有数据。');
+    if (o.state !== 'ok') return plainNote('这部分现在读不到：' + esc(o.error));
+    // an older scheduler gives neither the split nor the rounds: then the table looks as it used to
+    const splittable = !!o.byDifficulty && o.byDifficulty.length > 0 && o.byDifficulty.every(function (r) { return r.difficulty !== undefined; });
+    const split = splittable && state.open.has(BY_DIFFICULTY);
+    const rounds = o.stats.some(function (r) { return r.rounds !== undefined; });
+    const levels = byLevel(split ? o.byDifficulty : o.stats, split);
+    if (!levels.length) return plainNote('还没有数据。');
+    const clients = Array.from(new Set(levels.map(function (m) { return m.client; }))).map(function (c) {
+      const list = levels.filter(function (m) { return m.client === c; }).sort(function (a, b) {
+        return (a.model === UNKNOWN) - (b.model === UNKNOWN) || a.model.localeCompare(b.model) || EFFORTS.indexOf(a.effort) - EFFORTS.indexOf(b.effort) || levelOf(a) - levelOf(b);
+      });
+      return { client: c, list: list, sent: sum(list, 'dispatched'), judged: sum(list, 'judged'), ability: sum(list, 'ability'), rounds: sum(list, 'rounds') };
+    }).sort(function (a, b) { return b.sent - a.sent; });
+    return section(title,
+      '看哪类活、哪个模型的哪个档位做不下来。只有<strong>「模型能力不够」</strong>算到模型头上，任务没写清、外部原因、用户改了要求都不算。占比是<strong>能力不够 ÷ 有结论的次数</strong>，还没结论的不算。这里只提醒，不会自动换模型。点一行看各类活和每次哪里不行。' + (rounds ? '返工轮数是一共返了几轮，一个任务返三轮算三轮。' : ''),
+      raiseBox(o.stats) + (splittable ? viewSwitch(split) : '') +
+      (split ? '<p class="dispatch-note">难度是 12 月 25 日起派活才必须填的，更早的活归在「没填」。</p>' : '') +
+      '<div class="refusal-board outcome-board"><div class="refusal-row outcome-row head' + (rounds ? ' with-rounds' : '') + '"><span class="name">模型和档位</span><span>派了</span><span>一次做成</span><span>返工后做成</span><span>没做成</span>' + (rounds ? '<span>返工轮数</span>' : '') + '<span>能力不够</span></div>' +
+      clients.map(function (c) {
+        return '<div class="refusal-client">' + renderAgentIcon({ tool: c.client, name: c.client }) + '<strong>' + esc(VENDORS[c.client] || c.client) + '</strong><span class="muted">派了 ' + c.sent + ' 次，能力不够 ' + c.ability + ' 次' + (c.judged ? '，占 ' + rateOf(c) + '%' : '') + (rounds ? '，返工 ' + c.rounds + ' 轮' : '') + '</span></div>' +
+          c.list.map(function (m) { return levelRow(o, m, rounds); }).join('');
+      }).join('') + '</div>');
+  }
+
+  function html(d) {
+    return (d.error ? '<div class="alert-box visible warn" role="status"><span>' + esc(d.error) + '。规则和提示词照常能看。</span></div>' : '') +
+      '<div id="board-host"></div>' + steps(d) + accounts(d) + prompts(d) + recent(d) + refusals(d) + outcomes(d);
+  }
+
+  function renderTopbar() {
+    topbar.set({
+      pill: { tone: state.error ? 'stale' : !state.data ? 'loading' : '', text: state.error ? '读取失败' : !state.data ? '正在读取…' : state.data.accounts.filter(function (a) { return a.autoPick; }).length + ' 个号可以直接派' },
+      actions: '<button type="button" class="btn btn-secondary" id="topRefreshDispatchBtn" title="重新读取 (F5)"><span>刷新</span></button>'
+    });
+  }
+
+  function render() {
+    if (board && board.state && board.state.dragging) return; // 手里正拖着，整页也先不重画，拖完会补
+    const next = state.error ? '<div class="alert-box visible" role="alert"><span>' + esc(state.error) + '</span></div>' : state.data ? html(state.data) : '<div class="empty-state"><h3>正在读取…</h3></div>';
+    if (view.__html !== next) {
+      view.innerHTML = next;
+      view.__html = next;
+    }
+    // 看板自己管自己那块：整页重画后把它接回去，正在拖、正在填的不受影响
+    if (board) { const host = view.querySelector && view.querySelector('#board-host'); if (host) board.bind(host); }
+    if (isActive()) renderTopbar();
+  }
+
+  async function load() {
+    if (state.loading) return;
+    state.loading = true;
+    render();
+    try {
+      state.data = await apiGet('/api/dispatch');
+      state.error = '';
+    } catch (_) {
+      state.error = '读取派活情况失败，点右上角刷新再试。';
+    }
+    state.loading = false;
+    render();
+    if (board) await board.load();
+  }
+
+  async function setPermission(button) {
+    if (state.busy || button.getAttribute('aria-pressed') === 'true') return;
+    const label = button.textContent;
+    const body = { account: button.getAttribute('data-account'), dispatch: button.getAttribute('data-permission') };
+    state.busy = true;
+    render();
+    try {
+      await apiPost('/api/access/dispatch', body);
+      showToast('已改成「' + label + '」');
+    } catch (err) {
+      showToast(err.message || '没改成');
+    }
+    state.busy = false;
+    await load();
+  }
+
+  // 切走过又点回「自定义」：直接恢复上次的规则，不用再跟 AI 聊；已经是自定义时再点才打开修改
+  async function restoreSchedule(a) {
+    state.busy = true;
+    render();
+    try {
+      await apiPost('/api/access/restore-schedule', { account: a.id });
+      showToast('已恢复上次的自定义：' + a.lastSchedule + '。要改就再点一次「自定义」');
+    } catch (err) {
+      showToast(err.message || '没恢复成');
+    }
+    state.busy = false;
+    await load();
+  }
+
+  view.addEventListener('click', function (e) {
+    const permission = e.target.closest('[data-permission]');
+    if (permission) return setPermission(permission);
+    const edit = e.target.closest('[data-edit-prompt]');
+    if (edit) {
+      e.preventDefault(); // it sits in the summary and must not fold it
+      const id = edit.getAttribute('data-edit-prompt');
+      return askPrompt(id, state.data.prompts.find(function (p) { return p.id === id; }).title);
+    }
+    const custom = e.target.closest('[data-schedule]');
+    if (custom) {
+      const a = state.data.accounts.find(function (x) { return x.id === custom.getAttribute('data-schedule'); });
+      if (!a.schedule && a.lastSchedule && !state.busy) return restoreSchedule(a);
+      return askSchedule(a.id, accountName(state.data, a.id), a.schedule || '一直是「' + PERMISSION.find(function (p) { return p[0] === a.dispatch; })[1] + '」');
+    }
+    const task = e.target.closest('[data-open-task]');
+    if (task) return openTask(task.getAttribute('data-open-task'));
+    const toggle = e.target.closest('[data-toggle]');
+    if (toggle) {
+      const key = toggle.getAttribute('data-toggle');
+      if (!state.open.delete(key)) state.open.add(key);
+      render();
+      return;
+    }
+    const way = e.target.closest('[data-outcome-view]');
+    if (way) {
+      if (way.getAttribute('data-outcome-view') === 'difficulty') state.open.add(BY_DIFFICULTY);
+      else state.open.delete(BY_DIFFICULTY);
+      render();
+      return;
+    }
+    const more = e.target.closest('[data-show-all]');
+    if (more) {
+      state.open.add(more.getAttribute('data-show-all'));
+      render();
+    }
+  });
+  view.addEventListener('toggle', function (e) {
+    const key = e.target.getAttribute && e.target.getAttribute('data-fold');
+    if (!key) return;
+    if (e.target.open) state.open.add(key);
+    else state.open.delete(key);
+  }, true);
+
+  if (board) board.onRest = render;
+
+  return { load: load, render: render, renderTopbar: renderTopbar, html: html, open: function (key) { state.open.add(key); } };
+};
+
+(window.HerdrPages = window.HerdrPages || {}).dispatch = (function (host) {
+  const board = window.createBoardView({ esc: host.esc, showToast: host.showToast, apiGet: host.apiGet, apiPost: host.apiPost, scroller: host.scroller, dialog: host.dialog });
+  const view = window.createDispatchView({
+    board: board,
+    esc: host.esc, formatClock: host.formatClock, showToast: host.showToast, apiGet: host.apiGet, apiPost: host.apiPost,
+    renderAgentIcon: host.renderAgentIcon, topbar: host.topbar, isActive: function () { return host.isActive('dispatch'); },
+    askSchedule: function (id, name, now) {
+      return host.addAgent.ask({ body: { schedule: id }, preferred: id, draft: id, title: '自定义时间 · ' + name, now: now,
+        label: '想让它什么时候能派', example: '工作日白天停用，晚上和周末自动',
+        hint: '点开始后会打开一个 Herdr 窗口，它定好时间会告诉你，没说对可以在那里接着改。到点自动换档，正在做的活不会停。' });
+    },
+    askPrompt: function (id, title) {
+      return host.addAgent.ask({ body: { prompt: id }, draft: id, title: '改提示词 · ' + title,
+        label: '想怎么改', example: '写界面的活优先给 Claude，Kimi 只做查资料',
+        hint: '点开始后会打开一个 Herdr 窗口。它先给你看改前改后，你说行它才写进去，也可以在那里接着聊。' });
+    },
+    openTask: host.openTask
+  });
+  return {
+    pages: {
+      dispatch: {
+        topbar: view.renderTopbar,
+        topbarClick: function (e) { if (e.target.closest('#topRefreshDispatchBtn')) view.load(); },
+        enter: view.load,
+        refresh: view.load
+      }
+    },
+    onFocus: function () { if (host.isActive('dispatch')) view.load(); }
+  };
+});

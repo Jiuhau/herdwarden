@@ -1,0 +1,9 @@
+# 不进公开版的文件，一行一个路径或通配。scripts/export.mjs 导出时跳过，scripts/scan.py 默认不查。
+# 这些只在作者自己的机器上有用：本机记录。docs 里别的照常公开；公开文档里不能有指向这几份的链接，导出和出包都会查。
+docs/外部调用处.md
+docs/外部依赖数据.md
+docs/验证结果.md
+docs/已知投话开头.txt
+smoke/from-old.mjs
+AGENTS.md
+CLAUDE.md

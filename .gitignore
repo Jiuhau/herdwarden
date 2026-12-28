@@ -1,0 +1,6 @@
+.tmp/
+logs/
+node_modules/
+build/
+local.json
+dist/

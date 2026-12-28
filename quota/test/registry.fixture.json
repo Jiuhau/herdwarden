@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "_说明": "测试用账号名单。账号、路径都是编的；两个 Codex 都启用，用来覆盖双账号场景。",
+  "clients": [
+    {
+      "id": "claude",
+      "label": "Claude",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "CLAUDE_CONFIG_DIR",
+        "herdrSource": "herdr:claude",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "effortFlag": true,
+        "defaultModel": "sonnet",
+        "refusalModel": "claude-opus-5",
+        "legacyHomes": [
+          "X:/users/someone/.claude"
+        ]
+      },
+      "models": [
+        {
+          "id": "haiku",
+          "efforts": []
+        },
+        {
+          "id": "sonnet",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "opus",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        },
+        {
+          "id": "claude-opus-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        }
+      ],
+      "modelSource": "static"
+    },
+    {
+      "id": "codex",
+      "label": "Codex",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "CODEX_HOME",
+        "herdrSource": "herdr:codex",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "effortFlag": true,
+        "defaultModel": "gpt-6.1-sol"
+      },
+      "models": [],
+      "modelSource": "codex-models-cache"
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": null,
+        "herdrSource": "herdr:antigravity_cli",
+        "aliases": [
+          "antigravity-cli"
+        ],
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "effortFlag": true,
+        "defaultModel": "gemini-4-neon",
+        "meteredModelPrefix": "gemini-"
+      },
+      "models": [],
+      "modelSource": "agy-cli"
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "capabilities": {
+        "dispatch": true,
+        "homeEnv": "KIMI_CODE_HOME",
+        "herdrSource": "herdr:kimi",
+        "efforts": [],
+        "effortFlag": false,
+        "defaultModel": null
+      },
+      "models": [],
+      "modelSource": "kimi-config"
+    },
+    {
+      "id": "dsh",
+      "label": "DeepSeek Harness",
+      "capabilities": {
+        "dispatch": false,
+        "homeEnv": null,
+        "efforts": [],
+        "effortFlag": false,
+        "defaultModel": null
+      },
+      "models": [],
+      "modelSource": "none"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "work-claude",
+      "client": "claude",
+      "label": "work-claude",
+      "command": "claude-a",
+      "launcher": "X:/users/someone/bin/claude-launcher.ps1",
+      "home": "X:/data/claude-work",
+      "args": [
+        "work"
+      ],
+      "env": {
+        "CLAUDE_CONFIG_DIR": "X:/data/claude-work"
+      },
+      "route": "vpn",
+      "quotaSource": "claude-oauth-usage",
+      "dispatch": "auto",
+      "confirmRule": "confirm-outside-auto",
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "alt-claude",
+      "client": "claude",
+      "label": "alt-claude",
+      "command": "claude-b",
+      "launcher": "X:/users/someone/bin/claude-launcher.ps1",
+      "home": "X:/data/claude-alt",
+      "args": [
+        "alt"
+      ],
+      "env": {
+        "CLAUDE_CONFIG_DIR": "X:/data/claude-alt"
+      },
+      "route": "vpn",
+      "quotaSource": "claude-oauth-usage",
+      "dispatch": "named",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "main-codex",
+      "client": "codex",
+      "label": "main-codex",
+      "command": "codex-a",
+      "launcher": "X:/users/someone/.local/bin/codex",
+      "home": "X:/users/someone/.codex",
+      "args": [],
+      "env": {
+        "CODEX_HOME": "X:/users/someone/.codex"
+      },
+      "route": "proxy",
+      "quotaSource": "codex-rollout",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "work-codex",
+      "client": "codex",
+      "label": "work-codex",
+      "command": null,
+      "launcher": "X:/users/someone/.local/bin/codex-b",
+      "home": "X:/users/someone/.codex-work",
+      "args": [],
+      "env": {
+        "CODEX_HOME": "X:/users/someone/.codex-work"
+      },
+      "route": "vpn",
+      "quotaSource": "codex-rollout",
+      "dispatch": "named",
+      "confirmRule": null,
+      "access": {
+        "rules": false,
+        "skills": false,
+        "hooks": false,
+        "mcp": []
+      }
+    },
+    {
+      "id": "main-agy",
+      "client": "agy",
+      "label": "main-agy",
+      "command": "agy-a",
+      "launcher": "X:/tools/agy/agy",
+      "home": "X:/users/someone/.gemini",
+      "args": [],
+      "env": {},
+      "route": "proxy",
+      "quotaSource": "agy-usage",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "alt-agy",
+      "client": "agy",
+      "label": "alt-agy",
+      "command": "agy-b",
+      "launcher": "X:/tools/agy/agy",
+      "home": "X:/data/agy-alt",
+      "args": [
+        "--gemini_dir=X:\\data\\agy-alt"
+      ],
+      "env": {
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "true"
+      },
+      "route": "proxy",
+      "quotaSource": "agy-usage",
+      "dispatch": "named",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "main-kimi",
+      "client": "kimi",
+      "label": "main-kimi",
+      "command": "kimi-a",
+      "launcher": "X:/users/someone/bin/kimi-launcher.ps1",
+      "home": "X:/data/kimi-code",
+      "args": [],
+      "env": {
+        "KIMI_CODE_HOME": "X:/data/kimi-code"
+      },
+      "route": "direct",
+      "quotaSource": "kimi-usages",
+      "dispatch": "auto",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    },
+    {
+      "id": "main-dsh",
+      "client": "dsh",
+      "label": "main-dsh",
+      "command": "dsh-a",
+      "launcher": "X:/tools/dsh/resources/runtime/cli/bin/dsh.cmd",
+      "home": "X:/data/DeepSeekHarness",
+      "args": [],
+      "env": {},
+      "route": "direct",
+      "quotaSource": null,
+      "dispatch": "off",
+      "confirmRule": null,
+      "access": {
+        "rules": true,
+        "skills": true,
+        "hooks": true,
+        "mcp": []
+      }
+    }
+  ]
+}

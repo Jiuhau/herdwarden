@@ -1,0 +1,14 @@
+{
+  "name": "herdwarden",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Herdwarden（牧群看守）：配合 Herdr 使用，非官方",
+  "type": "module",
+  "engines": { "node": ">=24.2" },
+  "bin": { "herdr-gateway": "bin/herdr-gateway.mjs" },
+  "scripts": {
+    "test": "node --import ./src/write-guard.mjs --test --test-concurrency=3 --test-timeout=90000 \"test/*.test.mjs\" \"quota/test/*.test.mjs\" \"console-plugin/test/*.test.mjs\"",
+    "test:scheduler": "node --no-warnings --import ./src/write-guard.mjs --test --test-concurrency=2 \"scheduler/test/*.test.mjs\"",
+    "test:window": "node window/test/run.mjs"
+  }
+}

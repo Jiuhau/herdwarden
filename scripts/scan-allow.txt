@@ -1,0 +1,15 @@
+# 确认可以公开的命中。一行一条：文件通配 | 匹配命中内容的正则 | 为什么留着
+* | (?i)^ai-pool$ | 本仓库自带额度命令的名字
+* | ^[XZ]: | 虚构盘符，示例和测试里的假路径
+* | @example\.com$ | 示例邮箱
+* | ^[DE]:[\\/]+… | 省略号写的示例路径
+console-plugin/app/*.mjs | ^总规则$ | 中控台派活页上原有的叫法，指使用者自己的规则文件
+contract/baseline.json | (?i)^mumu$ | 工具参数里模拟器编号的示例
+window/* | (?i)^(cua[-_]driver|claude-mem)$ | 认几种常见的第三方 MCP 服务进程，关窗时不当成还在干活
+scheduler/* | ^goose$ | Paseo 内置客户端的名字
+src/schedule.mjs | ^d:\\d | 时间格式的正则，不是路径
+scripts/scan-allow.txt | (?i)^(总规则|mumu|claude-mem|goose|d:.*d)$ | 放行规则自己要写出这些词
+
+console-plugin/test/entry.test.mjs | ^sk\-ant\-api03\-abcdefgh12345678$ | 模拟令牌，验证错误信息脱敏
+
+test/relay-note.test.mjs | ^\-\-\-\-\-BEGIN\ RSA\ PRIVATE\ KEY\-\-\-\-\-$ | 模拟私钥头，验证转发脱敏

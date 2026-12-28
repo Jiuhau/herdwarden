@@ -1,0 +1,2138 @@
+{
+  "tools": {
+    "agent_control": {
+      "close_window": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_risk": {
+            "type": "boolean"
+          },
+          "check": {
+            "type": "string"
+          },
+          "covers_risk": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "panes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^w[0-9a-zA-Z]+:p[0-9a-zA-Z]+$"
+            }
+          },
+          "preview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "panes"
+        ]
+      },
+      "dispatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "allow_misfit": {
+            "type": "boolean"
+          },
+          "allow_skip": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "chosen_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "main"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "company_confirmed": {
+            "type": "boolean"
+          },
+          "completion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "normal",
+              "hard"
+            ]
+          },
+          "effort": {
+            "type": "string"
+          },
+          "independent": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "prompt_file": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_of": {
+            "type": "string"
+          },
+          "return_to_launcher": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000
+          },
+          "temporary": {
+            "type": "boolean"
+          },
+          "user_quote": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "inbox": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ack": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "for_user": {
+            "type": "integer"
+          },
+          "include_read": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wait_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 45000
+          }
+        },
+        "required": []
+      },
+      "merge": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "into": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "into"
+        ]
+      },
+      "options": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "equally_suitable": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "kimi"
+              ]
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          }
+        },
+        "required": []
+      },
+      "outcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "stats",
+              "list",
+              "set",
+              "void"
+            ]
+          },
+          "by_difficulty": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "difficulty": {
+            "type": "string"
+          },
+          "done_by": {
+            "type": "object"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "first_pass",
+              "reworked",
+              "failed"
+            ]
+          },
+          "void_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "permit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "type": "object"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          }
+        },
+        "required": [
+          "decision",
+          "id"
+        ]
+      },
+      "reassign": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "allow_misfit": {
+            "type": "boolean"
+          },
+          "allow_skip": {
+            "type": "boolean"
+          },
+          "chosen_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "main"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "company_confirmed": {
+            "type": "boolean"
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "normal",
+              "hard"
+            ]
+          },
+          "effort": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "user_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chosen_by",
+          "client",
+          "difficulty",
+          "effort",
+          "model",
+          "reason",
+          "task"
+        ]
+      },
+      "refusal": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "stats",
+              "list",
+              "add",
+              "update"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "done_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "part": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "whole",
+              "partial"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "task": {
+            "type": "string"
+          },
+          "void_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "report": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "done"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "refusal_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "body",
+          "disposition",
+          "request_id",
+          "summary"
+        ]
+      },
+      "request_update_priority": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "request",
+              "answer",
+              "show"
+            ]
+          },
+          "choice": {
+            "type": "string",
+            "enum": [
+              "update",
+              "no"
+            ]
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "ld:0",
+              "ld:3",
+              "mumu:0"
+            ]
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "ae-cn",
+              "ae-intl",
+              "cotc-cn",
+              "cotc-sea",
+              "cotc-tc"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[\\w.+-]{1,64}$"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include_read": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "task": {
+            "type": "string"
+          },
+          "wait_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 45000
+          }
+        },
+        "required": []
+      },
+      "resume": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "task"
+        ]
+      },
+      "say": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "now",
+              "step",
+              "restart"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "stop": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "task": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "takeover": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "from_pane": {
+            "type": "string",
+            "pattern": "^w[0-9a-zA-Z]+:p[0-9a-zA-Z]+$"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "keep_source": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "session_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+          }
+        },
+        "required": [
+          "from_pane",
+          "session_id"
+        ]
+      },
+      "tasks": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "handoff_from": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "tell": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "text",
+          "to"
+        ]
+      },
+      "window_map": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "background",
+              "window"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    },
+    "agent_tasks": {
+      "dispatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "allow_misfit": {
+            "type": "boolean"
+          },
+          "allow_skip": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "chosen_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "main"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "company_confirmed": {
+            "type": "boolean"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "normal",
+              "hard"
+            ]
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "prompt_file": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "retry_of": {
+            "type": "string"
+          },
+          "user_quote": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "chosen_by",
+          "client",
+          "cwd",
+          "difficulty",
+          "effort",
+          "model",
+          "name",
+          "reason",
+          "request_id"
+        ]
+      },
+      "inbox": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ack": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "for_user": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      },
+      "merge": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "into": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "into"
+        ]
+      },
+      "options": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "equally_suitable": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "kimi"
+              ]
+            }
+          }
+        },
+        "required": []
+      },
+      "outcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "stats",
+              "list",
+              "set",
+              "void"
+            ]
+          },
+          "by_difficulty": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "difficulty": {
+            "type": "string"
+          },
+          "done_by": {
+            "type": "object"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "first_pass",
+              "reworked",
+              "failed"
+            ]
+          },
+          "void_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "permit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "type": "object"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "id"
+        ]
+      },
+      "reassign": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "allow_misfit": {
+            "type": "boolean"
+          },
+          "allow_skip": {
+            "type": "boolean"
+          },
+          "chosen_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "main"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "company_confirmed": {
+            "type": "boolean"
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "normal",
+              "hard"
+            ]
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "user_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chosen_by",
+          "client",
+          "difficulty",
+          "effort",
+          "model",
+          "reason",
+          "task"
+        ]
+      },
+      "refusal": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "stats",
+              "list",
+              "add",
+              "update"
+            ]
+          },
+          "category": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          },
+          "done_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "part": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "whole",
+              "partial"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "task": {
+            "type": "string"
+          },
+          "void_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "resume": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "task"
+        ]
+      },
+      "say": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "now",
+              "step",
+              "restart"
+            ]
+          },
+          "why": {
+            "type": "string",
+            "enum": [
+              "ability",
+              "unclear_task",
+              "external",
+              "user_change",
+              "unspecified",
+              "none"
+            ]
+          },
+          "why_detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "task",
+          "text"
+        ]
+      },
+      "stop": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "tasks": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "handoff_from": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    "herdr_dispatch": {
+      "accept": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "candidates": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "docs",
+              "reverse",
+              "ui",
+              "memory",
+              "emulator",
+              "general"
+            ]
+          },
+          "equally_suitable": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "agy",
+                "kimi"
+              ]
+            }
+          },
+          "independent": {
+            "type": "boolean"
+          },
+          "retry_of": {
+            "type": "string",
+            "minLength": 1
+          },
+          "takeover_of": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": []
+      },
+      "close": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "close_window": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_risk": {
+            "type": "boolean"
+          },
+          "check": {
+            "type": "string"
+          },
+          "covers_risk": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "panes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^w[0-9a-zA-Z]+:p[0-9a-zA-Z]+$"
+            }
+          },
+          "preview": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "panes"
+        ]
+      },
+      "dispatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "allow_misfit": {
+            "type": "boolean"
+          },
+          "allow_skip": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "dev",
+              "docs",
+              "reverse",
+              "ui",
+              "memory",
+              "emulator",
+              "general"
+            ]
+          },
+          "company_claude_confirmed": {
+            "type": "boolean"
+          },
+          "company_confirmed": {
+            "type": "boolean"
+          },
+          "completion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "easy",
+              "normal",
+              "hard"
+            ]
+          },
+          "effort": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "independent": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 76
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+          },
+          "retry_of": {
+            "type": "string",
+            "minLength": 1
+          },
+          "return_to_launcher": {
+            "type": "boolean"
+          },
+          "takeover_of": {
+            "type": "string",
+            "minLength": 1
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64000
+          },
+          "temporary": {
+            "type": "boolean"
+          },
+          "user_quote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "request_id"
+        ]
+      },
+      "recover": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_pane": {
+            "type": "string",
+            "minLength": 1
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "report": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "done"
+            ]
+          },
+          "refusal_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$"
+          },
+          "safe_remainder": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "body",
+          "disposition",
+          "request_id",
+          "summary"
+        ]
+      },
+      "reports": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include_read": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wait_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 45000
+          }
+        },
+        "required": []
+      },
+      "request_update_priority": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "request",
+              "answer",
+              "show"
+            ]
+          },
+          "choice": {
+            "type": "string",
+            "enum": [
+              "update",
+              "no"
+            ]
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "ld:0",
+              "ld:3",
+              "mumu:0"
+            ]
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "ae-cn",
+              "ae-intl",
+              "cotc-cn",
+              "cotc-sea",
+              "cotc-tc"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[\\w.+-]{1,64}$"
+          }
+        }
+      },
+      "send": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "urgent"
+            ]
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "request_id",
+          "task",
+          "text"
+        ]
+      },
+      "status": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": []
+      },
+      "stop": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "task"
+        ]
+      },
+      "takeover": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "from_pane": {
+            "type": "string",
+            "pattern": "^w[0-9a-zA-Z]+:p[0-9a-zA-Z]+$"
+          },
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "keep_source": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,128}$"
+          }
+        },
+        "required": [
+          "from_pane",
+          "session_id"
+        ]
+      },
+      "tell": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "text",
+          "to"
+        ]
+      },
+      "window_map": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    }
+  },
+  "cli": {
+    "commands": [
+      "ack",
+      "auto-restart",
+      "context",
+      "context-line",
+      "dispatch",
+      "escalate",
+      "export",
+      "guard",
+      "health",
+      "inbox",
+      "list",
+      "old-tasks-import",
+      "options",
+      "outcome-import",
+      "outcome-set",
+      "outcome-void",
+      "outcomes",
+      "patrol-compare",
+      "pause",
+      "permit",
+      "process",
+      "refusal-add",
+      "refusal-import",
+      "refusal-update",
+      "refusals",
+      "restart",
+      "result",
+      "resume",
+      "say",
+      "serve",
+      "show",
+      "shutdown",
+      "start",
+      "stop",
+      "takeover",
+      "takeover-release",
+      "transfer",
+      "unpause"
+    ],
+    "options": {
+      "account": {
+        "type": "string"
+      },
+      "agy-log": {
+        "type": "string"
+      },
+      "all": {
+        "type": "boolean"
+      },
+      "allow-misfit": {
+        "type": "boolean"
+      },
+      "before": {
+        "type": "string"
+      },
+      "by": {
+        "type": "string"
+      },
+      "by-account": {
+        "type": "boolean"
+      },
+      "by-difficulty": {
+        "type": "boolean"
+      },
+      "category": {
+        "type": "string"
+      },
+      "cause": {
+        "type": "string"
+      },
+      "client": {
+        "type": "string"
+      },
+      "company-confirmed": {
+        "type": "boolean"
+      },
+      "cwd": {
+        "type": "string"
+      },
+      "detail": {
+        "type": "string"
+      },
+      "device": {
+        "type": "string",
+        "multiple": true
+      },
+      "difficulty": {
+        "type": "string"
+      },
+      "done-by": {
+        "type": "string"
+      },
+      "done-client": {
+        "type": "string"
+      },
+      "done-effort": {
+        "type": "string"
+      },
+      "done-model": {
+        "type": "string"
+      },
+      "effort": {
+        "type": "string"
+      },
+      "for-user": {
+        "type": "boolean"
+      },
+      "force": {
+        "type": "boolean"
+      },
+      "from": {
+        "type": "string"
+      },
+      "help": {
+        "type": "boolean"
+      },
+      "json": {
+        "type": "boolean"
+      },
+      "limit": {
+        "type": "string"
+      },
+      "list": {
+        "type": "boolean"
+      },
+      "mine": {
+        "type": "boolean"
+      },
+      "model": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "out": {
+        "type": "string"
+      },
+      "parent": {
+        "type": "string"
+      },
+      "parent-client": {
+        "type": "string"
+      },
+      "parent-name": {
+        "type": "string"
+      },
+      "part": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "multiple": true
+      },
+      "plan": {
+        "type": "boolean"
+      },
+      "process": {
+        "type": "boolean"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "prompt-added": {
+        "type": "string"
+      },
+      "prompt-file": {
+        "type": "string"
+      },
+      "quote": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "request-id": {
+        "type": "string"
+      },
+      "response": {
+        "type": "string"
+      },
+      "retry-of": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "string"
+      },
+      "segment": {
+        "type": "string"
+      },
+      "since": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "tag": {
+        "type": "string",
+        "multiple": true
+      },
+      "task": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "tier": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "to-client": {
+        "type": "string"
+      },
+      "to-name": {
+        "type": "string"
+      },
+      "verdict": {
+        "type": "string"
+      },
+      "void": {
+        "type": "string"
+      },
+      "wait": {
+        "type": "string"
+      },
+      "why": {
+        "type": "string"
+      }
+    }
+  },
+  "quota": {
+    "snapshotOptions": {
+      "fresh": {
+        "type": "boolean"
+      },
+      "stored": {
+        "type": "boolean"
+      },
+      "login": {
+        "type": "boolean"
+      }
+    },
+    "storedRow": {
+      "id": "sample",
+      "quota": {
+        "status": "ok",
+        "reason": null,
+        "observedAt": 1,
+        "source": "fixture",
+        "windows": [],
+        "groups": null
+      },
+      "login": {
+        "auth": "in"
+      }
+    }
+  },
+  "ids": {
+    "routing": {
+      "0123abcd": "background",
+      "0123ABCD": "background",
+      "01234567-89ab-cdef-0123-456789abcdef": "background",
+      "0123ab": "拒绝",
+      "0123abcde": "拒绝",
+      "01234567-89ab": "拒绝",
+      "w1:p2": "拒绝",
+      "X:\\交接\\项目\\日期-主题\\任务.md": "window",
+      "/交接/项目/任务.md": "window",
+      "项目\\任务.md": "拒绝"
+    },
+    "backgroundPrefix": [
+      "#task(id) {",
+      "const exact = this.store.task(need(id, '任务编号'));",
+      "if (exact) return exact;",
+      "const rows = /^[0-9a-f-]{6,}$/.test(id) ? this.store.all(\"SELECT * FROM tasks WHERE id LIKE ? || '%'\", id) : [];",
+      "if (rows.length !== 1) throw new Rejected('TASK', '没有这个任务，或编号前缀不唯一：' + id);",
+      "return rows[0];",
+      "}"
+    ],
+    "windowTaskPath": [
+      "function taskPath(task) {",
+      "if (typeof task !== 'string' || !path.isAbsolute(task)) throw Error('需要完整任务路径');",
+      "const relative = path.relative(HANDOFF_ROOT, path.resolve(task));",
+      "if (!relative || relative.startsWith('..' + path.sep) || relative === '..' || path.isAbsolute(relative)) throw Error('任务不属于本机交接目录');",
+      "const canonical = fs.realpathSync.native(path.resolve(task));",
+      "const physical = path.relative(fs.realpathSync.native(HANDOFF_ROOT), canonical);",
+      "if (!physical || physical.startsWith('..' + path.sep) || physical === '..' || path.isAbsolute(physical)) throw Error('任务位于交接目录之外');",
+      "return path.resolve(task);",
+      "}"
+    ]
+  }
+}
