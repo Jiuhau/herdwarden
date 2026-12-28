@@ -46,12 +46,12 @@ function claude-managed {
 
 | 做什么 | 默认 | 怎么改 |
 | --- | --- | --- |
-| 上下文快满时提醒 AI 写续接、换新会话 | Claude、Codex、Antigravity 开，Kimi 关 | `cli.mjs auto-continue on\|off [客户端]` |
-| 掉线或额度恢复后，让中断的窗口接着做 | Claude、Codex、Antigravity 开，Kimi 关 | `cli.mjs auto-resume on\|off [客户端]` |
+| 上下文快满时提醒 AI 写续接、换新会话 | Claude、Codex、Antigravity、Pi 默认开启，Kimi 默认关闭 | `cli.mjs auto-continue on\|off [客户端]` |
+| 掉线或额度恢复后，让中断的窗口接着做 | Claude、Codex、Antigravity、Pi 默认开启，Kimi 默认关闭 | `cli.mjs auto-resume on\|off [客户端]` |
 | 定时巡查开着的窗口，往里发上面两种话 | 开 | `cli.mjs patrol on\|off`；只记录不发送用 `patrol-send off` |
 | 同一家有多个自动账号时，自动挑号、用完换号 | 关，按客户端同意才开 | `herdr-setup.mjs agree <客户端>`；撤销用 `revoke` |
 
-`cli.mjs` 在 `$hm\scheduler`，`herdr-setup.mjs` 在 `$hm\bin`。客户端写 `claude`、`codex`、`agy`、`kimi`，不写就四家一起改。
+`cli.mjs` 在 `$hm\scheduler`，`herdr-setup.mjs` 在 `$hm\bin`。客户端参数可填 `claude`、`codex`、`agy`、`kimi` 或 `pi`。省略该参数时，设置对全部五个客户端生效。
 
 ### 同一家加第二个账号
 
@@ -73,7 +73,7 @@ node $hm\bin\herdr-setup.mjs agree codex --apply                                
 node $hm\quota\ai-pool.mjs quota --fresh
 ```
 
-它拿本机客户端已经存着的登录凭证去问各家的用量接口，凭证不另存、不打印。这些接口不是各家对外承诺的接口，随时可能变。读不到时按未知处理，照样能派。开独立窗口派给 Claude 是例外：要读得到它的额度而且还有剩才会选它。后台派活自己不刷新额度，要按最新额度挑号、换号，就定时跑这条命令。细节见 [额度](../quota/README.md)。
+Claude 和 Kimi 使用本地凭证查询各自的用量接口，凭证不会另存或打印。Codex 和 Antigravity 通过客户端获取额度。Pi 仅校验登录状态，官方不提供剩余额度。无法获取额度时，系统将其标记为未知，仍可调度。为 Claude 分配独立窗口时，必须确认有剩余额度。后台调度不会主动刷新额度。如需根据最新额度选择或切换账号，请定期运行上述命令。细节见 [额度](../quota/README.md)。
 
 ## 设置文件
 

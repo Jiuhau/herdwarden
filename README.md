@@ -168,6 +168,7 @@ node $hm\bin\herdr-setup.mjs revoke codex
 | Codex | `codex` | 客户端 | 开启 |
 | Kimi Code | `kimi` | 用量接口 `api.kimi.com` | 关闭 |
 | Antigravity CLI | `agy` | 客户端 | 开启 |
+| Pi | `pi` | 登录校验（官方不提供剩余额度） | 开启 |
 
 各客户端支持的操作有所差异。额度未知时仍可调度，但 Claude 独立窗口要求可确认的剩余额度。工具提示和详细文档以中文为主。
 
