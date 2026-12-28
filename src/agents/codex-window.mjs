@@ -154,6 +154,9 @@ export default {
   ...screen,
   process: {
     exe: /^codex\.exe$/i,
+    // npm 入口只转发参数，不能把服务端当成交互客户端。
+    forwardingScript: /^(?:"[^"]*node(?:\.exe)?"|\S*node(?:\.exe)?)\s+"?[^"]*\/node_modules\/@openai\/codex\/bin\/codex\.js"?(?:\s|$)/i,
+    interactive: args => !args.includes('app-server') && !['exec', 'review', 'mcp', 'login', 'logout'].includes(args[0]),
     startedBy: /^node\.exe$/i, // npm 装的：面板前台是 node 跑的入口脚本，真正的程序挂在它下面
     scriptForwards: true,       // 那个脚本只是转手，两层都算客户端
     helpers: [{ name: /^codex-code-mode-host\.exe$/i }],

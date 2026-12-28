@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { WINDOW } from '../lib/settings.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { bareShellTree, creationMs, idleProcessTree, inspectProcessTree, parentOf, PROCESS_LIST, windowsProcessTree } from './processes.mjs';
+import { bareShellTree, creationMs, foregroundClient, processArgs, idleProcessTree, inspectProcessTree, parentOf, PROCESS_LIST, windowsProcessTree } from './processes.mjs';
 import { ancestorsScript } from '../../scheduler/lib/whoami.mjs';
 
 const SHELL = 1000;
@@ -152,6 +152,22 @@ test('裸 shell 判定同样不把父 PID 被复用的旧进程算进来', () =>
     { ProcessId: 1400, ParentProcessId: SHELL, Name: 'GlowApp.exe', CreationDate: '/Date(1000)/' },
   ];
   assert.deepEqual(bareShellTree(info, list), [[SHELL, '/Date(2000)/']]);
+});
+
+test('空白续窗认出 cmd 启动链，客户端下面的后台活仍拦关窗', () => {
+  for (const id of ['codex', 'claude', 'kimi', 'agy']) {
+    const info = { shell_pid: SHELL, foreground_processes: [{ pid: 1100 }] };
+    const list = [proc(SHELL, 1, 'pwsh.exe', 'pwsh'),
+      proc(1100, SHELL, 'cmd.exe', `cmd.exe /c ""X:/tools/${id}.cmd" -m test"`)];
+    if (id === 'codex') list.push(proc(1200, 1100, 'node.exe', '"node" "X:/npm/node_modules/@openai/codex/bin/codex.js" -m test'));
+    const client = proc(1300, list.at(-1).ProcessId, id + '.exe', `"X:/tools/${id}.exe" -m "test model"`);
+    list.push(client);
+    assert.equal(foregroundClient(info, list, id).proc, client);
+    assert.deepEqual(processArgs(client), ['-m', 'test model']);
+    assert.ok(idleProcessTree(info, list), id);
+    list.push(proc(1400, 1300, 'node.exe', 'node work.js'));
+    assert.equal(idleProcessTree(info, list), null);
+  }
 });
 
 // 经网关入口启动：shell → <客户端>.exe（入口）→ node launcher/entry.mjs → 原来的客户端。

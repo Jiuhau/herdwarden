@@ -99,7 +99,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
     const root = process.env.FIXTURE;
     // 进程表里只有本进程的编号是真的，别的从它往后排，永远撞不上
     if (process.env.FAKE_PID) Object.defineProperty(process, 'pid', { value: Number(process.env.FAKE_PID) });
-    const pids = Object.fromEntries(['shell','client','nextShell','next','bare','cua','search','busy'].map((name, i) => [name, process.pid + 1 + i]));
+    const pids = Object.fromEntries(['shell','client','nextShell','next','bare','cua','search','busy','shim','nodeLayer','otherClient'].map((name, i) => [name, process.pid + 1 + i]));
     const real = Object.fromEntries(['mkdirSync','openSync','readFileSync','writeFileSync','appendFileSync','linkSync','renameSync','rmSync','unlinkSync','statSync','readdirSync','existsSync'].map(k => [k,fs[k]]));
     const drive = ${JSON.stringify(HANDOFFS)};
     const route = (p) => {
@@ -192,6 +192,20 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
           { ProcessId: pids.client, ParentProcessId: pids.shell, Name: 'claude.exe', CommandLine: 'claude', CreationDate: '/Date(2000)/' },
           { ProcessId: pids.nextShell, ParentProcessId: 1, Name: 'pwsh.exe', CommandLine: 'pwsh', CreationDate: '/Date(1000)/' },
           { ProcessId: pids.next, ParentProcessId: pids.nextShell, Name: 'claude.exe', CommandLine: 'claude', CreationDate: '/Date(2000)/' }];
+        if (successor.client === 'codex') {
+          const next = items.find(p => p.ProcessId === pids.next);
+          next.Name = 'codex.exe';
+          next.CommandLine = 'codex.exe --remote';
+          if (process.env.FAKE_CMD) {
+            next.ParentProcessId = pids.nodeLayer;
+            items.push(
+              { ProcessId:pids.shim, ParentProcessId:pids.nextShell, Name:'cmd.exe', CommandLine:'cmd.exe /c "X:/tools/codex.cmd"', CreationDate:'/Date(1500)/' },
+              { ProcessId:pids.nodeLayer, ParentProcessId:pids.shim, Name:'node.exe', CommandLine:'"node" "X:/npm/node_modules/@openai/codex/bin/codex.js"', CreationDate:'/Date(1700)/' });
+            if (process.env.FAKE_CMD === 'server') next.CommandLine = 'codex.exe app-server';
+            if (process.env.FAKE_CMD === 'multiple') items.push({ ...next, ProcessId:pids.otherClient });
+            if (process.env.FAKE_CMD === 'foreign') items.find(p => p.ProcessId === pids.shim).ParentProcessId = 1;
+          }
+        }
         if (process.env.FAKE_SHELL || process.env.FAKE_BARE) items.push({ ProcessId: pids.bare, ParentProcessId: 1, Name: 'pwsh.exe', CommandLine: 'pwsh', CreationDate: '/Date(1000)/' });
         if (process.env.FAKE_CUA) items.push({ ProcessId: pids.cua, ParentProcessId: pids.client, CreationDate: '/Date(3000)/', Name: 'cua-driver.exe', CommandLine: 'X:/tools/cua-driver/0.82.1/cua-driver.exe ' + process.env.FAKE_CUA });
         if (process.env.FAKE_SEARCH_HELPER) items.push({ ProcessId: pids.search, ParentProcessId: pids.client, CreationDate: '/Date(3000)/', Name: 'claude-office.exe', CommandLine: 'rg --ant-search-server' });
@@ -222,7 +236,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
         if ((process.env.FAKE_SHELL || !newStarted) && paneId===successor.paneId) return {status:0,stdout:JSON.stringify({result:{process_info:{
           pane_id:paneId,shell_pid:pids.bare,foreground_processes:[{pid:pids.bare,name:'pwsh.exe'}]}}})};
         result={process_info:{pane_id:paneId,foreground_processes:[paneId===successor.paneId&&successor.client==='codex'
-          ? {pid:pids.next,name:'codex.exe',argv:['codex.exe','--remote']}
+          ? process.env.FAKE_CMD ? {pid:pids.shim,name:'cmd.exe',argv:['cmd.exe','/c','codex.cmd']} : {pid:pids.next,name:'codex.exe',argv:['codex.exe','--remote']}
           : paneId===successor.paneId ? {pid:pids.next,name:'claude.exe',argv:['claude.exe',...(process.env.FAKE_ARGV||'--effort medium').split(' ')]} : {pid:pids.client}],
           shell_pid:paneId===successor.paneId ? pids.nextShell : pids.shell}};
       } else if (part==='pane' && op==='read' && id===successor.paneId && newStarted && blockedReads>0) {
@@ -450,6 +464,19 @@ test('Codex handoff launches the actual model and effort before the naming-only 
   assert.ok(startup.includes('model_reasoning_effort=high'));
   assert.match(startup.at(-1), /^只做启动命名/);
   assert.equal(result.history.filter(([kind,op,,prompt])=>kind==='agent'&&op==='prompt'&&prompt.startsWith('只做启动命名')).length,0);
+});
+
+test('经 cmd 和 npm 启动的 Codex 只向本面板唯一的交互进程投递', t => {
+  const f = fixture(t);
+  const result = f.run([], { FAKE_CMD: 'interactive' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.history.filter(([kind,op]) => kind === 'agent' && op === 'prompt').length, 1);
+  for (const [mode, reason] of [['server', /app-server/], ['multiple', /多个交互/], ['foreign', /不在本面板/]]) {
+    const failed = fixture(t).run([], { FAKE_CMD: mode });
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, reason);
+    assert.ok(!failed.history.some(([kind,op]) => kind === 'agent' && op === 'prompt'));
+  }
 });
 
 test('Codex handoff recovers a startup timeout with verified native naming and exact handoff receipt', t => {

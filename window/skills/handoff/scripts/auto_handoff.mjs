@@ -639,7 +639,7 @@ try {
         const plain = value => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
         const matches = actual.model
           ? (!model || plain(actual.model).includes(plain(model)) || plain(model).includes(plain(actual.model))) && (!effort || !actual.effort || actual.effort === effort)
-          : launchedWith(herdr, newPane, launchArgs);
+          : launchedWith(herdr, newPane, launchArgs, targetKind);
         if (!matches) throw Error('续窗的模型或档位核不上，未补投');
       }
     }
@@ -695,9 +695,10 @@ try {
     if ((info.model && settings.model !== info.model) || (info.effort && settings.effort !== info.effort)) throw Error('Codex 续窗模型或档位与原窗不一致');
     const startup = codexNamingPrompt(name);
     const evidence = nativeCodexStartupEvidence(to, startup, { env: profile });
+    let reason;
     if (!evidence || nativeReadback(to, profile).title !== name ||
-        !verifiedCodexComposer(to, { herdr, expectedPrompt: startup, env: profile }) ||
-        !verifiedSharedCodexEndpoint(to, { herdr, env: profile })) throw Error('Codex 续窗命名、空输入或共享会话无法核验，未补投');
+        !verifiedCodexComposer(to, { herdr, expectedPrompt: startup, env: profile, onFailure: why => { reason = why; } }) ||
+        !verifiedSharedCodexEndpoint(to, { herdr, env: profile })) throw Error('Codex 续窗命名、空输入或共享会话无法核验，未补投' + (reason ? '：' + reason : ''));
     if (!sameTerminal(pending.from, from) || !sameTerminal(pending.to, to) || pending.name !== name ||
         path.resolve(pending.handoff).toLowerCase() !== path.resolve(handoff).toLowerCase() || pending.text !== taskFirst)
       throw Error('Codex 原交接待办与续投参数不一致');
@@ -768,8 +769,9 @@ try {
     else if (codexNativeStartupPrompt) {
       check();
       const composer = (window, options) => verifiedCodexComposer(window, { ...options, allowFocused: touched });
-      if (!composer(to, { herdr, expectedPrompt: codexNativeStartupPrompt, env: profile }))
-        throw Error('Codex 原生命名轮或可输入状态已变化，未投递交接');
+      let reason;
+      if (!composer(to, { herdr, expectedPrompt: codexNativeStartupPrompt, env: profile, onFailure: why => { reason = why; } }))
+        throw Error('Codex 原生命名轮或可输入状态已变化，未投递交接' + (reason ? '：' + reason : ''));
       if (verifiedSharedCodexEndpoint(to, { herdr, env: profile })) {
         await submitSharedCodexHandoff(to, codexNativeStartupPrompt, taskFirst, { herdr, env: profile, check, settings:{model,effort}, ready: composer });
       } else {

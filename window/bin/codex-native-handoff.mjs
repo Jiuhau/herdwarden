@@ -9,6 +9,7 @@ import { captureCursor, userTurnText } from './dispatch-native-evidence.mjs';
 import { emptyCodexComposer, offersInterrupt, offersTerminalStop } from './dispatch-readiness.mjs';
 import { getHerdrPane, paneIdentity, sameTerminal } from './window-identity.mjs';
 import { pathToFileURL } from 'node:url';
+import { foregroundClient, windowsProcessTree } from '../core/processes.mjs';
 import { programInput } from '../core/program-text.mjs';
 import { SETTINGS } from '../lib/settings.mjs';
 
@@ -354,12 +355,18 @@ export function verifiedCodexComposer(window, { herdr, expectedPrompt, env = pro
   // Verify the native interactive process rather than the shared app-server
   // that Herdr can mistakenly classify as a background Codex job.
   const processes = herdr('pane', 'process-info', '--pane', window.paneId)?.result?.process_info;
-  const direct = processes?.foreground_processes?.some(proc =>
-    /^codex(?:\.exe)?$/i.test(path.basename(proc.name || proc.argv0 || '')) &&
-    Array.isArray(proc.argv) && !proc.argv.includes('app-server'));
   const pane = herdr('pane', 'get', window.paneId)?.result?.pane;
-  if (processes?.pane_id !== window.paneId || pane?.pane_id !== window.paneId || pane.terminal_id !== window.terminalId ||
-      (!direct && !sharedCodexTuiReady(window, pane, processes, env))) return refuse('未核到 Codex 交互进程处于续窗终端前台或共享 TUI 的确切归属');
+  if (processes?.pane_id !== window.paneId || pane?.pane_id !== window.paneId || pane.terminal_id !== window.terminalId)
+    return refuse('续窗面板或终端与前台进程信息不一致');
+  let direct;
+  try {
+    direct = foregroundClient(processes, windowsProcessTree([processes.shell_pid]), window.client);
+  } catch {
+    return refuse('读取续窗进程树失败');
+  }
+  if (direct.ambiguous) return refuse(direct.reason);
+  if (!direct.proc && !sharedCodexTuiReady(window, pane, processes, env))
+    return refuse(`${direct.reason}，共享 TUI 归属也未核实`);
   const output = herdr('pane', 'read', window.paneId, '--source', 'visible', '--lines', '20');
   const text = typeof output === 'string' ? output : output?.result?.read?.text;
   if (!emptyCodexComposer(text) || offersInterrupt('codex', text) || offersTerminalStop(text)) return refuse('续窗未显示空闲输入框或仍有后台任务');
@@ -383,7 +390,9 @@ export async function submitSharedCodexHandoff(window, startupPrompt, prompt, {
 } = {}) {
   programInput(prompt); // 没登记的话在连接之前就拦下
   check();
-  if (!ready(window, { herdr, env, expectedPrompt: startupPrompt })) throw Error('共享 Codex 原生输入框未就绪');
+  let reason;
+  if (!ready(window, { herdr, env, expectedPrompt: startupPrompt, onFailure: why => { reason = why; } }))
+    throw Error('共享 Codex 原生输入框未就绪' + (reason ? '：' + reason : ''));
   const record = endpointFor(window, { herdr, env });
   if (!record || typeof record.token !== 'string' || !record.token) throw Error('共享 Codex 本地会话连接无法核验');
   const rpc = await createClient(record);
