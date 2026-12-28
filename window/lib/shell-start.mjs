@@ -4,6 +4,8 @@ export const SHELL_WAIT_MS = 180_000;
 
 export function shellPromptShown(screen) {
   const last = String(screen ?? '').trimEnd().split(/\r?\n/).pop().trim();
+  // 窄屏会隐藏时钟。要求同一行有分段标记、段内文字和闭合符。
+  if (/[\uE0B0\uE0B6][^\r\n]*[^\s\uE0B0-\uE0BF]\s*[\uE0B0\uE0B4\uE0B6]$/.test(last)) return true;
   // oh-my-posh 的路径可能折行，也可能只剩时钟。单有目录名可能是加载消息或草稿。
   if (/^(?:PS\s+|[A-Z]:[\\/])/i.test(last)) return /^[^>]+>$/.test(last);
   if (/(?:^|\s)\d{1,2}:\d{2}:\d{2}/.test(last)) return /\d{1,2}:\d{2}:\d{2}$/.test(last);

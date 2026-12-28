@@ -9,7 +9,8 @@ import {blocksOf} from '../../../../src/agents/common.mjs';
 import {captureCursor, userTurnText} from '../../../bin/dispatch-native-evidence.mjs';
 import {codexHandoffReceipt} from '../../../bin/codex-native-handoff.mjs';
 import {paneIdentity, sameTerminal, sameWindow} from '../../../bin/window-identity.mjs';
-import {isNamingBootstrap,nativeReadback,verifyHerdrTab,windowNameCommand} from '../../../bin/window-naming.mjs';
+import {codexNamingPrompt,isNamingBootstrap,nativeReadback,verifyHerdrTab,windowNameCommand} from '../../../bin/window-naming.mjs';
+import {transcriptInput} from './agy-handoff.mjs';
 import {withNativeIdle} from '../../../bin/dispatch-native-idle.mjs';
 import {withIdleCompaction} from '../../../bin/idle-compaction.mjs';
 import {turnState} from '../../../window-state.mjs';
@@ -51,7 +52,11 @@ export function reviewPrompt(offer) {
     reviewCode(offer);
 }
 /** 首句末尾的校验码。文案会随版本变，认是不是同一次交接只看它。 */
-export function reviewCode(offer) {return prefix + digest(offer);}
+export function reviewCode(offer) {
+  // 首句摘要在投递后才写入，首句内的校验码只覆盖投递前的记录。
+  const {receiptHash, ...review}=offer;
+  return prefix + digest(review);
+}
 
 function nativeRows(w, anchor) {
   const cur = captureCursor(w);
@@ -76,11 +81,16 @@ export const nativeInputs = (client, rows) => rows.map(row => agentOf(client).wi
 const isFirst=offer=>text=>openings(offer).some(head=>text?.startsWith(head)) && text.includes(reviewCode(offer));
 // 交接首句完整、只出现一次，前面只有命名首句。后来的话就在续窗自己的对话里，不管。
 function verifyDelivery(offer) {
-  const received = nativeInputs(offer.to.client,nativeRows(offer.to));
+  const rows=nativeRows(offer.to);
+  const transcript=agentOf(offer.to.client).window?.handoff?.transcript;
+  const received=transcript ? deliveryInputs(rows) : nativeInputs(offer.to.client,rows);
   const matches=isFirst(offer);
   const first=received.findIndex(matches);
-  const naming=text=>isNamingBootstrap(text.trim()) || agentOf(offer.to.client).window?.injected?.(text);
+  const naming=transcript ? text=>text===codexNamingPrompt(offer.name)
+    : text=>isNamingBootstrap(text.trim()) || agentOf(offer.to.client).window?.injected?.(text);
   if (first<0 || received.filter(matches).length!==1 || !received.slice(0,first).every(naming) ||
+      transcript && (!received[first].endsWith(reviewCode(offer)) ||
+        offer.receiptHash && digest(received[first])!==offer.receiptHash) ||
       offer.combinedNaming && (first!==0 || !received[0].includes(windowNameCommand(offer.name)+'。')))
     throw Error('原生交接指令与待接记录不符：首句缺失、校验码不对、重复，或它前面不只有命名首句');
 }
@@ -202,17 +212,20 @@ const inputMark = (items, cut) => digest(items.map(item =>
 
 // Only an existing sender journal can recover a missed publication. The
 // complete original native message must be the first input after naming, once.
+function deliveryInputs(rows) {
+  return rows.filter(row=>row.type==='USER_INPUT').map(row=>transcriptInput(row.content ?? ''));
+}
+
 function verifyPendingDelivery(pending, offer) {
   const rows=nativeRows(offer.to).filter(row=>row.type==='USER_INPUT');
-  const received = nativeInputs(offer.to.client,rows);
+  const received = deliveryInputs(rows);
   if (offer.combinedNaming) {
     if (received[0]!==pending.text || rows[0]?.status!=='DONE' || !pending.text.includes(windowNameCommand(offer.name)+'。') ||
         received.filter(text=>text?.includes(reviewCode(offer))).length!==1) throw Error('待接记录与原生首句不符，保留现场');
     return;
   }
   if (received[1]!==pending.text || received.filter(text=>text?.includes(prefix+digest(offer))).length!==1 ||
-      rows.slice(0,2).some(row=>row.status!=='DONE') || !isNamingBootstrap(received[0]) ||
-      !received[0].includes(windowNameCommand(offer.name)+'。'))
+      rows.slice(0,2).some(row=>row.status!=='DONE') || received[0]!==codexNamingPrompt(offer.name))
     throw Error('待接记录与原生首句不符，保留现场');
 }
 

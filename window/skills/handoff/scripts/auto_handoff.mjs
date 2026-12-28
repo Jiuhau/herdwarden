@@ -826,7 +826,8 @@ try {
   else if (rounds || codexNativeStartupPrompt) await requireSafeOldPane();
   if (combined) check(); // 续窗首轮执行命名，accept 在移交前和关窗前核对双名
   else await verifyName();
-  links.offer(review);
+  // 待投递记录清理后，接手方仍能核对原生首句的每个字符。
+  links.offer(rounds ? { ...review, receiptHash: digest(taskFirst) } : review);
   clearNotice('handoff/' + selfPane); // 上一次没交成的告知
   clearNotice('startup/' + newPane);
   if (rounds || codexNativeStartupPrompt) links.clearPending(selfPane);
