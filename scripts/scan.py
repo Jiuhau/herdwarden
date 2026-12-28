@@ -60,8 +60,18 @@ def default_words():
 
 def identity():
     """本机身份。太短或太常见的不查，免得满屏误报。"""
-    values = [os.environ.get("USERNAME") or os.environ.get("USER") or "",
-              git("config", "user.name").strip(), git("config", "user.email").strip()]
+    origin = git("remote", "get-url", "origin").strip()
+    match = re.fullmatch(
+        r"(?:https?://github\.com/|ssh://git@github\.com/|git@github\.com:)"
+        r"([a-z0-9-]+)/[a-z0-9_.-]+/?", origin, re.I)
+    owner = match.group(1).casefold() if match else None
+
+    values = [os.environ.get("USERNAME") or os.environ.get("USER") or ""]
+    for scope in ((), ("--global",)):
+        name = git("config", *scope, "user.name").strip()
+        if name.casefold() != owner:
+            values.append(name)
+        values.append(git("config", *scope, "user.email").strip())
     return [v for v in dict.fromkeys(values)
             if len(v) >= (2 if not v.isascii() else 4) and v.lower() not in ("user", "admin", "root", "administrator")]
 
