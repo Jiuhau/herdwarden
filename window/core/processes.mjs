@@ -219,7 +219,7 @@ export function processArgs(proc) {
 
 // 同名助手必须是这家客户端的直接子进程，父子关系也要通过 PID 复用检查。
 function isClientHelper(client, proc, byPid) {
-  if (!client.helpers?.some(({ name, command }) => name.test(proc.Name) && (!command || command.test(slashed(proc)))))
+  if (!client.helpers?.some(({ name, command }) => name.test(proc.Name) && (!command || (typeof command === 'function' ? command(slashed(proc)) : command.test(slashed(proc))))))
     return false;
   const parent = parentOf(proc, byPid);
   return Boolean(parent && matchesClient(client, parent));

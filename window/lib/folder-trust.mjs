@@ -68,16 +68,20 @@ export function carryTrust({ kind, accountId, dir, userDirs = [], write = true, 
     const accounts = accountsOf(kind, registry);
     const own = accounts.find((item) => item.id === accountId);
     if (!own) return { state: 'none', dir: lookup, reason: '账号没登记' };
-    const target = accountHome(own, options);
+    const location = (item) => {
+      const homeDir = accountHome(item, options);
+      return { id: item.id, home: homeDir, file: client.file?.(homeDir, { userHome: home, env: item.env }) };
+    };
+    const target = location(own);
     // 有的客户端自己会依次查本目录和仓库根，任何一个记着信任就不弹。
     const asked = client.askAll ? candidates : [lookup];
-    const mine = candidates.map((at) => client.state(target, at));
+    const mine = candidates.map((at) => client.state(target.home, at, target));
     if (mine.some((state) => state.denied)) return { state: 'none', dir: lookup, reason: '目标账号明确标为不信任' };
-    if (asked.some((at) => { const state = client.state(target, at); return state.trusted && state.exact !== false; })) return { state: 'already', dir: lookup };
+    if (asked.some((at) => { const state = client.state(target.home, at, { ...target, inherit: true }); return state.trusted && state.exact !== false; })) return { state: 'already', dir: lookup };
     if (tooBroad(cwd, home) || tooBroad(lookup, home)) return { state: 'none', dir: lookup, reason: '主目录和盘根不代为信任' };
 
-    const others = accounts.map((item) => ({ id: item.id, home: accountHome(item, options) }));
-    const stateOf = (item, at) => { try { return client.state(item.home, at); } catch { return {}; } };
+    const others = accounts.map(location);
+    const stateOf = (item, at) => { try { return client.state(item.home, at, item); } catch { return {}; } };
     if (others.some((item) => candidates.some((at) => stateOf(item, at).denied))) return { state: 'none', dir: lookup, reason: '有账号明确标为不信任' };
     // 没另外写的只认要查的那一条
     const proofs = client.proofs?.({ cwd, repo }).filter(Boolean) ?? [lookup];
@@ -94,7 +98,7 @@ export function carryTrust({ kind, accountId, dir, userDirs = [], write = true, 
       basis = '已开启默认信任目录';
     }
     if (!chosen) return { state: 'none', dir: lookup, reason: '没有信任过的依据' };
-    if (write) client.write(target, chosen);
+    if (write) client.write(target.home, chosen, target);
     return { state: 'carried', dir: chosen, basis };
   } catch (e) {
     return { state: 'failed', dir: lookup, reason: e.code || e.message };

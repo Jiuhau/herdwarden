@@ -192,6 +192,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
           { ProcessId: pids.client, ParentProcessId: pids.shell, Name: 'claude.exe', CommandLine: 'claude', CreationDate: '/Date(2000)/' },
           { ProcessId: pids.nextShell, ParentProcessId: 1, Name: 'pwsh.exe', CommandLine: 'pwsh', CreationDate: '/Date(1000)/' },
           { ProcessId: pids.next, ParentProcessId: pids.nextShell, Name: 'claude.exe', CommandLine: 'claude', CreationDate: '/Date(2000)/' }];
+        if (local.client === 'agy') Object.assign(items[2], { Name: 'agy.exe', CommandLine: 'agy.exe' });
         if (successor.client === 'codex') {
           const next = items.find(p => p.ProcessId === pids.next);
           next.Name = 'codex.exe';
@@ -367,7 +368,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
   });
   const run = (extra = [], overrides = {}, input) => {
     fs.writeFileSync(calls, '');
-    fs.writeFileSync(path.join(agyCache, `runtime-${local.sessionId}.json`), JSON.stringify({
+    if (!overrides.FAKE_NO_RUNTIME) fs.writeFileSync(path.join(agyCache, `runtime-${local.sessionId}.json`), JSON.stringify({
       version: 1, conversationId: local.sessionId, known: true, ts: Date.now(),
       taskCount: overrides.FAKE_AGY_INITIAL_BUSY ? 1 : 0, runningSubagents: 0, agentState: 'working', backgroundIdle: !overrides.FAKE_AGY_INITIAL_BUSY,
     }));
@@ -561,10 +562,18 @@ test('agy native receipt delivers exactly once even if Herdr never observes work
 
 test('agy sender background snapshot during its own handoff does not block publication; initial busy state still blocks launch',t=>{
   const f=fixture(t,{source:'agy',target:'agy'});
+  const unknown = f.run(['--model', 'unknown']);
+  assert.match(unknown.stderr, /不认模型/);
+  assert.ok(!unknown.history.some(([,op])=>op==='split'));
   const blocked=f.run([], {FAKE_AGY_INITIAL_BUSY:'1'});
   assert.match(blocked.stderr,/后台任务或子代理/);
   assert.ok(!blocked.history.some(([,op])=>op==='split'));
-  const result=f.run([], {FAKE_AGY_SELF_BACKGROUND:'1'});
+  fs.rmSync(path.join(f.dir,'.gemini','antigravity-cli','cache',`runtime-${f.local.sessionId}.json`));
+  const busy = f.run([], { FAKE_NO_RUNTIME:'1', FAKE_BUSY:'1' });
+  assert.match(busy.stderr, /后台进程.*render/);
+  const result=f.run([], {FAKE_NO_RUNTIME:'1', FAKE_AGY_SELF_BACKGROUND:'1'});
+  assert.match(result.stdout, /未核到型号/);
+  assert.ok(!result.history.some(args => args.includes('--model')));
   assert.equal(result.status,0,result.stderr);
   assert.equal(handoffPrompts(result.history).length,1);
   assert.ok(fs.existsSync(reviewFor(f)));

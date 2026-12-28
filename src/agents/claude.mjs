@@ -86,15 +86,23 @@ export default {
   sessions: { files: (home, id) => existing(subdirs(path.join(home, 'projects')).map((dir) => path.join(dir, id + '.jsonl'))) },
 
   trust: {
+    file(home, { userHome, env }) {
+      const standard = !env.CLAUDE_CONFIG_DIR && fold(home) === fold(path.join(userHome, '.claude'));
+      return path.join(standard ? userHome : home, '.claude.json');
+    },
     // 按仓库根查
     byRepo: true,
-    state(home, dir) {
-      const projects = readJson(path.join(home, '.claude.json'))?.projects ?? {};
-      const hits = Object.entries(projects).filter(([key, value]) => fold(key) === fold(dir) && value?.hasTrustDialogAccepted === true);
-      return { exact: hits.some(([key]) => key === slash(dir)), trusted: hits.length > 0 };
+    state(home, dir, { file = path.join(home, '.claude.json'), inherit = false } = {}) {
+      const projects = readJson(file)?.projects ?? {};
+      const accepted = Object.keys(projects).filter(key => projects[key]?.hasTrustDialogAccepted === true);
+      const trusted = new Set(accepted.map(fold));
+      for (let at = dir; ; at = path.dirname(at)) {
+        if (trusted.has(fold(at))) return { trusted: true, exact: inherit || accepted.includes(slash(dir)) };
+        if (!inherit || path.dirname(at) === at) return { trusted: false };
+      }
     },
-    write(home, dir) {
-      const file = path.join(home, '.claude.json'), key = slash(dir);
+    write(home, dir, { file = path.join(home, '.claude.json') } = {}) {
+      const key = slash(dir);
       if (!fs.existsSync(file)) throw Error('账号还没初始化');
       rewrite(file, () => {
         const config = readJson(file);

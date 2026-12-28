@@ -347,3 +347,27 @@ test('派活服务下面别的东西、别处起的同名进程照旧拦', () =>
     'worker 下面跑着的测试': proc(1600, 1300, 'python.exe', 'python tools/run_tests.py'),
   })) assert.deepEqual(left(extra), [1600], why);
 });
+
+test('Claude 语法检查器须为客户端直系子进程，真实命令仍算后台活', () => {
+  const shell = proc(SHELL, 1, 'pwsh.exe', 'pwsh');
+  const client = proc(1100, SHELL, 'claude.exe', 'claude.exe');
+  const info = { shell_pid: SHELL, foreground_processes: [{ pid: 1100 }] };
+  const script = "trap{exit 1};$env:PSModulePath=$PSHOME+'/Modules';$env:PATH=$PSHOME;$ErrorActionPreference='SilentlyContinue';$parseScript={" +
+    '$EncodedCommand = [Console]::In.ReadToEnd()\n' +
+    '$Command = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($EncodedCommand))\n' +
+    '[System.Management.Automation.Language.Parser]::ParseInput($Command,[ref]$tokens,[ref]$parseErrors)\n' +
+    '};$realInput=[Console]::In;while($null -ne ($frame=$realInput.ReadLine())){' +
+    '$part=$frame.Split(" ");[Console]::SetIn([IO.StringReader]::new($part[2]));$answer=-join(&$parseScript);' +
+    '[Console]::Out.WriteLine($answer);[Console]::Out.Flush();$known=$count}';
+  for (const name of ['pwsh.exe', 'powershell.exe']) {
+    const workloads = (body, parent = 1100) => {
+      const encoded = Buffer.from(body, 'utf16le').toString('base64');
+      const worker = proc(1200, parent, name, `${name} -NoProfile -NonInteractive -NoLogo -EncodedCommand ${encoded}`);
+      return inspectProcessTree(info, [shell, client, worker]).workloads.length;
+    };
+    assert.equal(workloads(script), 0);
+    assert.equal(workloads('Get-ChildItem'), 1);
+    assert.equal(workloads(script, SHELL), 1);
+    assert.equal(workloads(script.replace('$answer=', 'Invoke-Expression $Command;$answer=')), 1);
+  }
+});
