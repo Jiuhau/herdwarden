@@ -19,11 +19,11 @@ export function foreignAccount(kind, sessionId, accountId) {
 }
 
 /** 客户端进程的命令行里原样带着本次的启动参数（模型、档位）。读不到命令行返回 false。 */
-export function launchedWith(herdr, paneId, launchArgs, kind) {
+export function launchedWith(herdr, paneId, launchArgs, kind, list = windowsProcessTree) {
   if (!launchArgs.length) return true;
   const info = herdr('pane', 'process-info', '--pane', paneId)?.result?.process_info;
   if (info?.pane_id !== paneId) return false;
-  const { proc } = foregroundClient(info, windowsProcessTree([info.shell_pid]), kind);
+  const { proc } = foregroundClient(info, list([info.shell_pid]), kind);
   if (!proc) return false;
   const argv = info.foreground_processes.find(p => p.pid === proc.ProcessId)?.argv ?? processArgs(proc);
   return Array.isArray(argv) && argv.some((_, at) => launchArgs.every((arg, i) => argv[at + i] === arg));

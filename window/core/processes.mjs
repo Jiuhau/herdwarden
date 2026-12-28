@@ -176,9 +176,10 @@ export function foregroundClient(info, processes, id) {
   const ids = new Set(front.map(p => p.pid));
   if (front.some(p => p.pid === shell || !branch(p.pid, byPid, shell).length))
     return fail('前台进程不在本面板 shell 下');
-  const candidates = clientProcesses(info, processes, id);
-  if (!candidates.length) return fail('本面板下找不到客户端进程');
   const client = CLIENTS.find(c => c.id === id);
+  const candidates = clientProcesses(info, processes, id)
+    .filter(p => !isClientHelper(client, p, byPid));
+  if (!candidates.length) return fail('本面板下找不到客户端进程');
   const interactive = client.interactive ? candidates.filter(p => {
     const args = processArgs(p);
     return args && client.interactive(args);
@@ -216,6 +217,14 @@ export function processArgs(proc) {
   return tokens;
 }
 
+// 同名助手必须是这家客户端的直接子进程，父子关系也要通过 PID 复用检查。
+function isClientHelper(client, proc, byPid) {
+  if (!client.helpers?.some(({ name, command }) => name.test(proc.Name) && (!command || command.test(slashed(proc)))))
+    return false;
+  const parent = parentOf(proc, byPid);
+  return Boolean(parent && matchesClient(client, parent));
+}
+
 // 白名单：客户端本体，和由它拉起、随窗口退出的服务。后代不跟着放行，各自再判。
 export function isInfrastructure(proc, byPid, foreground) {
   const parent = byPid.get(proc.ParentProcessId);
@@ -224,7 +233,7 @@ export function isInfrastructure(proc, byPid, foreground) {
   for (const client of CLIENTS) {
     // 只认本面板前台的启动脚本直接起的那一个，范围不扩大到它的后代（后代仍走下面各条命令行白名单）
     if (client.startedBy && matchesClient(client, proc) && foreground.includes(proc.ParentProcessId) && client.startedBy.test(parent?.Name)) return true;
-    if (client.helpers?.some(({ name, command: line }) => name.test(proc.Name) && (!line || line.test(command)))) return true;
+    if (isClientHelper(client, proc, byPid)) return true;
   }
   if (/\.agents\/(?:mcp\/|bin\/(?:rea\.mjs[" ]+mcp\b|[^/" ]*statusline))/i.test(command)) return true;
   if (isHelperServer(proc, parent)) return true;
