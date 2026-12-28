@@ -8,8 +8,13 @@ contract/baseline.json | (?i)^mumu$ | 工具参数里模拟器编号的示例
 window/* | (?i)^(cua[-_]driver|claude-mem)$ | 认几种常见的第三方 MCP 服务进程，关窗时不当成还在干活
 scheduler/* | ^goose$ | Paseo 内置客户端的名字
 src/schedule.mjs | ^d:\\d | 时间格式的正则，不是路径
-scripts/scan-allow.txt | (?i)^(总规则|mumu|claude-mem|goose|d:.*d)$ | 放行规则自己要写出这些词
+scripts/scan-allow.txt | (?i)^(总规则|mumu|claude-mem|goose|jiuhau|d:.*d)$ | 放行规则自己要写出这些词
 
 console-plugin/test/entry.test.mjs | ^sk\-ant\-api03\-abcdefgh12345678$ | 模拟令牌，验证错误信息脱敏
 
 test/relay-note.test.mjs | ^\-\-\-\-\-BEGIN\ RSA\ PRIVATE\ KEY\-\-\-\-\-$ | 模拟私钥头，验证转发脱敏
+README.md | (?i)^jiuhau$ | 公开 GitHub 仓库所有者
+README.en.md | (?i)^jiuhau$ | 公开 GitHub 仓库所有者
+README.ja.md | (?i)^jiuhau$ | 公开 GitHub 仓库所有者
+SECURITY.md | (?i)^jiuhau$ | 公开 GitHub 仓库所有者
+install.md | (?i)^jiuhau$ | 公开 GitHub 仓库所有者

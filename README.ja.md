@@ -168,6 +168,7 @@ node $hm\bin\herdr-setup.mjs revoke codex
 | Codex | `codex` | クライアント | 有効 |
 | Kimi Code | `kimi` | 利用量 API `api.kimi.com` | 無効 |
 | Antigravity CLI | `agy` | クライアント | 有効 |
+| Pi | `pi` | ログイン確認（残量は提供元から取得不可） | 有効 |
 
 操作の対応範囲はクライアントごとに異なります。利用枠が不明でもタスクを割り当てられますが、Claude の独立ウィンドウには残量の確認が必要です。ツールの表示と詳細資料は主に中国語です。
 

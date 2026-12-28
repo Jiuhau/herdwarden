@@ -168,6 +168,7 @@ node $hm\bin\herdr-setup.mjs revoke codex
 | Codex | `codex` | Client | On |
 | Kimi Code | `kimi` | Usage endpoint `api.kimi.com` | Off |
 | Antigravity CLI | `agy` | Client | On |
+| Pi | `pi` | Login check (remaining quota unavailable) | On |
 
 Available operations vary by client. Dispatch can proceed with unknown quota, but independent Claude windows require confirmed remaining quota. Tool messages and detailed guides are primarily in Chinese.
 
