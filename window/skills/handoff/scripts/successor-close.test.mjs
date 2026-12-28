@@ -22,7 +22,7 @@ const realEnv=Object.fromEntries(['USERPROFILE','AGENTS_REGISTRY_FILE','CODEX_HO
 const restoreEnv=()=>{for (const [key,value] of Object.entries(realEnv)) {
   if (value===undefined) delete process.env[key]; else process.env[key]=value;
 }};
-function fixture(t,client='codex',native=false,pending=false) {
+function fixture(t,client='codex',native=false,pending=false,combined=false) {
   t.after(restoreEnv);
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'successor-close-'));
   t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
@@ -32,7 +32,7 @@ function fixture(t,client='codex',native=false,pending=false) {
   const handoff=path.join(folder,'handoff.md'), ledger=path.join(folder,'ledger.md');
   fs.writeFileSync(handoff,'handoff body');
   fs.writeFileSync(ledger,'active');
-  const offer={from,to,role:'ordinary',handoff,ledgers:[ledger],name:'next',bodyHash:digest('handoff body')};
+  const offer={from,to,...(combined && {combinedNaming:true}),role:'ordinary',handoff,ledgers:[ledger],name:'next',bodyHash:digest('handoff body')};
   let inputFile;
   if (native && client==='agy') {
     const sandbox=sandboxRegistry(folder);
@@ -43,7 +43,7 @@ function fixture(t,client='codex',native=false,pending=false) {
     inputFile=putTranscript(sandbox.homes,'agy',owner,to.sessionId);
     offer.cursor=captureCursor(from);
     const message=openings(offer)[0]+reviewPrompt(offer);
-    for (const text of [codexNamingPrompt(offer.name),message])
+    for (const text of combined ? [message] : [codexNamingPrompt(offer.name),message])
       fs.appendFileSync(inputFile,JSON.stringify({type:'USER_INPUT',status:'DONE',content:'<USER_REQUEST>\n'+text+'\n</USER_REQUEST>\n<ADDITIONAL_METADATA>'})+'\n');
     if (pending) links.savePending({from,to,handoff,name:offer.name,text:message,review:offer,startedAt:Date.now()});
   } else if (native && client==='kimi') {
@@ -85,7 +85,7 @@ function fixture(t,client='codex',native=false,pending=false) {
     identify: async()=>({pane:to.paneId,sessionId:to.sessionId,client}),
     herdr:(kind,action,id)=>{
       if (action==='get') {
-        if (kind==='tab') return {result:{tab:{label:'next',tab_id:from.tabId,workspace_id:from.workspaceId,focused:state.tabFocused===true}}};
+        if (kind==='tab') return {result:{tab:{label:state.label ?? 'next',tab_id:from.tabId,workspace_id:from.workspaceId,focused:state.tabFocused===true}}};
         const found=id===from.paneId?state.old:state.next;
         if (!found) throw Object.assign(Error('gone'),{code:'pane_not_found'});
         return {result:{[kind]:found}};
@@ -493,7 +493,7 @@ test('首句不叫续窗去读文件，正文从 receive 里给；路径还留�
   }
 });
 // 各家对过长的工具返回：Claude 存成文件只给开头 2 KB，agy 截掉中间，Kimi 一行只留开头约两千字
-test('receive 的返回被截断也接得下去：提示、存档、接手命令在开头 2 KB 里，途中输入在正文前面，正文按原文分行放最后',async t=>{
+test('receive 的返回被截断也接得下去：提示、存档、接手命令在开头 2 KB 里，途中输入在正文前面，超长正文指向存档',async t=>{
   const f=fixture(t,'claude',true);
   const line=n=>'- 第 '+n+' 条："引号"、\\反斜杠\\、\t制表符，'+'交接正文'.repeat(8);
   const body='# 交接\n\n'+Array.from({length:160},(_,n)=>line(n)).join('\n')+'\n';
@@ -506,11 +506,11 @@ test('receive 的返回被截断也接得下去：提示、存档、接手命令
   const odd={3:['running',0],7:['queued',0],11:['done',2],19:['crashed',0],23:['permission',1]};
   f.state.tasks=Array.from({length:47},(_,n)=>({id:id(n),name:'第 '+n+' 个任务',status:(odd[n] ?? [n%2 ? 'done' : 'merged'])[0],unread:(odd[n] ?? [0,0])[1]}));
   const got=await f.run('receive'), text=printed(got), head=Buffer.from(text).subarray(0,2048).toString();
-  assert.match(head,/先不要打开存档，返回显示不全再打开/);
+  assert.match(head,/正文过长，直接打开存档分段读全/);
   assert.ok(head.includes('存档：'+f.offer.handoff+'\n'));
   assert.ok(head.includes('核对完再执行：'+got.accept+'\n'));
   assert.match(head,/途中输入（lateInputs）2 条，在下面，逐条核对/);
-  assert.ok(text.endsWith('\n===== 交接正文（'+body.length+' 字）=====\n'+body+'\n===== 正文完 ====='),'正文是原文，在最后');
+  assert.ok(!text.includes(line(0)) && text.includes(digest(body)));
   assert.ok(text.indexOf('途中第 1 句\n第二行')<text.indexOf('途中第 2 句\n第二行') && text.indexOf('答复 2\n')<text.indexOf('===== 核对材料 ====='));
   assert.ok(Math.max(...text.split('\n').map(row=>row.length))<1500);
   assert.deepEqual(got.tasks.map(item=>item.id),Object.keys(odd).map(id));
@@ -1689,4 +1689,20 @@ test('旧窗是临时窗口的，接手登记时续窗接着算，往前交接�
     if (!marked) {assert.equal(record,null);continue;}
     assert.deepEqual([record.window.sessionId,record.owner.sessionId,record.task],[to.sessionId,'opener','任务.md'],marked);
   }
+});
+
+test('合并首句：原生名和标签分别阻止移交，双名就绪才接手并返回续窗清单',async t=>{
+  const f=fixture(t,'agy',true,true,true);
+  f.state.received=[{id:'mine',status:'running',unread:0},{id:'done',status:'done',unread:0},{id:'read',status:'done',unread:3}];
+  const ticket=await f.review();
+  f.deps.title=()=>({title:null});
+  await assert.rejects(f.run('accept',ticket),/先完成命名/);
+  f.deps.title=()=>({title:'next'});
+  f.state.label='old';
+  await assert.rejects(f.run('accept',ticket),/先完成命名/);
+  assert.deepEqual(f.state.commands,[]);
+  f.state.label='next';
+  const got=await f.run('accept',ticket);
+  assert.deepEqual(got.tasks.map(t=>t.id),['mine','read','one']);
+  assert.deepEqual([got.state,got.tasksTotal,got.tasksUnread,got.unread],['closed',4,4,1]);
 });

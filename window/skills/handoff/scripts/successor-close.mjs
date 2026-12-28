@@ -9,7 +9,7 @@ import {blocksOf} from '../../../../src/agents/common.mjs';
 import {captureCursor, userTurnText} from '../../../bin/dispatch-native-evidence.mjs';
 import {codexHandoffReceipt} from '../../../bin/codex-native-handoff.mjs';
 import {paneIdentity, sameTerminal, sameWindow} from '../../../bin/window-identity.mjs';
-import {isNamingBootstrap,nativeReadback,windowNameCommand} from '../../../bin/window-naming.mjs';
+import {isNamingBootstrap,nativeReadback,verifyHerdrTab,windowNameCommand} from '../../../bin/window-naming.mjs';
 import {withNativeIdle} from '../../../bin/dispatch-native-idle.mjs';
 import {withIdleCompaction} from '../../../bin/idle-compaction.mjs';
 import {turnState} from '../../../window-state.mjs';
@@ -31,7 +31,7 @@ const prefix = '本次交接校验码 ';
 const BODY_END = '正文完';
 const tool = 'node ' + scriptArg('skills/handoff/scripts/auto_handoff.mjs');
 const retryable = message => Object.assign(Error(message),{retryable:true});
-// 首句和 receive 的返回开头说同一句话。各家对过长的工具返回都会截，存档是兜底
+// 短正文内联。长正文由 receive 明确指向存档。
 const OPEN_LATER='先不要打开存档，返回显示不全再打开';
 /**
  * 首句的开头，核投递时按它认。正文只从接手命令里进一遍，路径留着兜底，不让续窗先去读文件。
@@ -46,8 +46,8 @@ export function reviewPrompt(offer) {
   // 用派活工具握手的，正文那一步已经拿到，receive 只回摘要
   return ' 接手前先暂停业务和最终回复。'+(agentOf(offer.to.client).window?.handoffByTool
     ? '身份握手成功后运行 '+receive+'，正文握手时已经读过，它只回摘要和校验；握手时没显示全，就打开存档补齐。核对台账、任务和回报，'
-    : '读完接手入口就运行 '+receive+'，交接正文在它返回的最后，看到「'+BODY_END+'」才算全，缺了就打开存档补齐。读完正文并核对台账、任务和回报，')+
-    '确认接手完整才执行它返回的 accept 命令。返回 closed 或 accepted 都算接手成功，按续窗状态继续；accepted 是旧窗暂时关不了，由程序接着关，照返回里的 note 做，不用等。报错时保留两窗并报告。下面的校验码只用来认这次交接，和 accept 命令里的校验值本来就不同，不用比对。' +
+    : '第一轮并行读 handoff-receive 接手规则、'+(offer.combinedNaming ? '运行 '+windowNameCommand(offer.name)+'。核验双命名，并同步' : '')+'运行只读命令 '+receive+'，交接正文在它返回的最后，看到「'+BODY_END+'」才算全，缺了就打开存档补齐。读完正文并核对台账、任务和回报，')+
+    '核对完整才执行返回的 accept 命令。返回 closed 或 accepted 都算接手成功，按回执 tasks、tasksTotal、tasksUnread 直接继续，不重复查清单；有欠账或要读消息原文才查 inbox/result。accepted 是旧窗暂时关不了，由程序接着关，照返回里的 note 做，不用等。报错时保留两窗并报告。下面的校验码只用来认这次交接，和 accept 命令里的校验值本来就不同，不用比对。' +
     reviewCode(offer);
 }
 /** 首句末尾的校验码。文案会随版本变，认是不是同一次交接只看它。 */
@@ -80,7 +80,8 @@ function verifyDelivery(offer) {
   const matches=isFirst(offer);
   const first=received.findIndex(matches);
   const naming=text=>isNamingBootstrap(text.trim()) || agentOf(offer.to.client).window?.injected?.(text);
-  if (first<0 || received.filter(matches).length!==1 || !received.slice(0,first).every(naming))
+  if (first<0 || received.filter(matches).length!==1 || !received.slice(0,first).every(naming) ||
+      offer.combinedNaming && (first!==0 || !received[0].includes(windowNameCommand(offer.name)+'。')))
     throw Error('原生交接指令与待接记录不符：首句缺失、校验码不对、重复，或它前面不只有命名首句');
 }
 
@@ -108,10 +109,11 @@ const LIST_MAX=100, LONG_LINE=1500; // 调度的清单最多给 100 条；有的
 function reviewText({accept,handoff,from,to,body,bodyRead,lateInputs=[],oldSessionLog,oldTurnEnd,ledgers,task,tasks,tasksTotal,tasksNote,instruction}) {
   const seat=w=>'面板 '+w.paneId+'，'+w.client+'，会话 '+w.sessionId+'，终端 '+w.terminalId;
   const long=body?.split(/\r?\n/).filter(line=>line.length>LONG_LINE).length;
+  const archive = long || body?.length > 6000;
   return [
-    bodyRead ? '【接手核对】正文在身份握手时已经读过，和存档一字不差，这里只回摘要。握手时没显示全，或上下文里找不到了，再打开存档。'
-      : '【接手核对】正文在这份返回的最后，'+OPEN_LATER+'：只给了开头、中间省略、存成了文件、看不到最后一行「'+BODY_END+'」，都算不全。'+
-        (long ? '正文有 '+long+' 行特别长，显示时可能被砍掉后半，直接打开存档读。' : ''),
+    archive ? '【接手核对】'+(long ? '正文有 '+long+' 行特别长，显示时可能被砍掉后半，直接打开存档读。' : '正文过长，直接打开存档分段读全。')+'此处不附正文，共 '+body.length+' 字，校验 '+digest(body)
+      : bodyRead ? '【接手核对】正文在身份握手时已经读过，和存档一字不差，这里只回摘要。握手时没显示全，或上下文里找不到了，再打开存档。'
+      : '【接手核对】正文在这份返回的最后，'+OPEN_LATER+'：只给了开头、中间省略、存成了文件、看不到最后一行「'+BODY_END+'」，都算不全。',
     '存档：'+handoff,
     '核对完再执行：'+accept,
     ...(lateInputs.length ? ['途中输入（lateInputs）'+lateInputs.length+' 条，在下面，逐条核对。'] : []),
@@ -126,7 +128,7 @@ function reviewText({accept,handoff,from,to,body,bodyRead,lateInputs=[],oldSessi
     ...(ledgers.length ? ledgers.map(({file})=>'台账：'+file) : ['台账：没有']),
     tasks ? '后台任务：没做完或有未读的 '+tasks.length+' 条，名下一共 '+tasksTotal+(tasksTotal>=LIST_MAX ? ' 条以上' : ' 条') : '后台任务（tasksNote）：'+tasksNote,
     ...(tasks || []).map(item=>'- '+item.id+' '+(item.name ?? '')+' '+(item.status ?? '状态不明')+(item.unread ? '，未读 '+item.unread : '')),
-    ...(bodyRead ? ['','===== 正文摘要（bodyRead）=====','共 '+bodyRead.chars+' 字，校验 '+bodyRead.hash,...bodyRead.headings]
+    ...(archive ? [] : bodyRead ? ['','===== 正文摘要（bodyRead）=====','共 '+bodyRead.chars+' 字，校验 '+bodyRead.hash,...bodyRead.headings]
       : ['','===== 交接正文（'+body.length+' 字）=====',body,'===== '+BODY_END+' =====']),
   ].join('\n');
 }
@@ -203,6 +205,11 @@ const inputMark = (items, cut) => digest(items.map(item =>
 function verifyPendingDelivery(pending, offer) {
   const rows=nativeRows(offer.to).filter(row=>row.type==='USER_INPUT');
   const received = nativeInputs(offer.to.client,rows);
+  if (offer.combinedNaming) {
+    if (received[0]!==pending.text || rows[0]?.status!=='DONE' || !pending.text.includes(windowNameCommand(offer.name)+'。') ||
+        received.filter(text=>text?.includes(reviewCode(offer))).length!==1) throw Error('待接记录与原生首句不符，保留现场');
+    return;
+  }
   if (received[1]!==pending.text || received.filter(text=>text?.includes(prefix+digest(offer))).length!==1 ||
       rows.slice(0,2).some(row=>row.status!=='DONE') || !isNamingBootstrap(received[0]) ||
       !received[0].includes(windowNameCommand(offer.name)+'。'))
@@ -275,8 +282,15 @@ function scheduler(deps) {
   return {list,listed,owner,transfer:deps.transfer || transferTasks};
 }
 
+function taskSummary(now) {
+  return {
+    tasks:now.filter(needsCare),tasksTotal:now.length,tasksLimited:now.length>=LIST_MAX,
+    tasksUnread:now.every(t=>Number.isSafeInteger(t.unread)) ? now.reduce((n,t)=>n+t.unread,0) : null
+  };
+}
+
 /**
- * 把旧窗名下的后台任务转给续窗，返回 {ids, moved, unread}；调度连不上就记一笔欠着，返回带 owed，恢复后由巡查补。
+ * 把旧窗名下的后台任务转给续窗，返回 {ids, moved, unread, summary}；调度连不上就记一笔欠着，返回带 owed，恢复后由巡查补。
  * 要保住的是：原来要转的任务最后都在续窗名下、旧窗名下一个不剩、不重复转。续窗自己派的任务不管；
  * 旧窗后来又出现的一并转走。调度只转旧窗名下还有的，转过的不会再转。
  */
@@ -311,7 +325,7 @@ function moveTasks({links,pane,offer,from,to,link,tasks,sched}) {
   if (!now) return owe();
   if (adrift(now,[to.sessionId])) throw Error('续窗未读回转交的任务，保留旧窗');
   if (record?.owed) links.saveTransfer(pane,{offer:mine,ids:known});
-  return {ids:known,moved:known.length,unread:moved.unread};
+  return {ids:known,moved:known.length,unread:moved.unread,summary:taskSummary(now)};
 }
 
 /** 旧窗这一头：认人、看它能不能关、把焦点让给续窗、关掉。接手和巡查接着关用的是同一份。 */
@@ -339,10 +353,11 @@ function oldWindow({offer,from,to,herdr,wait,deps}) {
   const inspector=inspectorWith({herdr,wait,deps,nativeIdle:seen=>agent(seen),
     sample:turn, blank:()=>'unknown', tasks:()=>({ok:true,value:[]})});
   function idle(checkInput) {
-    const raw=pair();
-    if (!raw) throw Error('旧窗提前退出');
+    // look 自己会实时读取旧窗并核对终端、会话和标签，此处只读另一端。
+    if (!exact(to,paneIdentity(get(to.paneId)))) throw Error('续窗身份、终端或标签发生变化');
     checkInput();
     const seen=inspector.look(from,POLICY.successor);
+    if (seen.gone) throw Error('旧窗提前退出');
     if (seen.failure) throw seen.failure; // 读不到就停下，不当成过一会儿会好
     const risk=kind=>seen.risks.find(r=>r.kind===kind)?.text;
     if (risk('identity')) throw Error('旧窗客户端身份变化');
@@ -453,7 +468,14 @@ export async function successorClose(links,command,pane,check,deps={}) {
       catch(e) {if(!e.retryable || n===9) throw e;await wait(500);}
     }
   }
-  const done=(result,from,to)=>finished(result,{links,from,to,herdr,wait,list:sched.list,deps,reap:command==='accept'});
+  const done=(result,from,to)=>{
+    if (command==='accept' && result.alreadyClosed && !result.tasksOwed) {
+      const now=sched.listed(to.sessionId);
+      if (now) Object.assign(result,taskSummary(now));
+      else result.tasksNote='调度暂不可用，恢复后再核对任务清单';
+    }
+    return finished(result,{links,from,to,herdr,wait,list:sched.list,deps,reap:command==='accept'});
+  };
   // The recipient may run before the sender's Codex receipt check returns.
   for(let n=0;n<60 && !links.review(pane) && !links.read(pane);n++) await wait(500);
   const published=links.review(pane);
@@ -535,7 +557,7 @@ export async function successorClose(links,command,pane,check,deps={}) {
       ...(!tasks && {tasksNote:'调度程序没响应，后台任务清单这次读不到。照常接手，任务归属先记下，调度恢复后自动补移交。'}),
       oldTurnEnd:end?.ended ? end.outcome : 'unfinished',
       ...(late.length ? {lateInputs:late,oldSessionLog:offer.cursor?.file} : {}),
-      instruction:(inHand ? '读完所列台账、回报后确认。' : '读完交接和所列台账、回报后确认。')+'接手后再通过 tasks、inbox 与原有回报入口复核。'+
+      instruction:(inHand ? '读完所列台账、回报后确认。' : '读完交接和所列台账、回报后确认。')+'按 accept 回执核对后台任务，按原入口查回报。'+
         (cut ? '旧窗最后一轮不是正常答完（'+(TURN_END[end.outcome] || end.outcome)+'），它没做完的由你接着办，做过的操作先查证别重做。' : '')+
         (late.length ? '交接之后旧窗又收到 '+late.length+' 条输入（见「途中输入」：原文、图片或文件路径、旧窗之后的答复；还排着队没处理的也在内）。逐条核对，没办完的你接着办'+
           (late.some(item=>item.note) ? '，标「旧窗没答完」的也由你接着办。' : '。') : '')};
@@ -548,8 +570,8 @@ export async function successorClose(links,command,pane,check,deps={}) {
   try {
     const checkTitle=()=>{
       const title=(deps.title || nativeReadback)(to).title;
-      if (title!==offer.name || herdr('tab','get',to.tabId)?.result?.tab?.label!==offer.name)
-        throw Error('续窗双命名回读不一致');
+      if (title!==offer.name || !verifyHerdrTab(herdr,to.tabId,to.workspaceId,offer.name))
+        throw Error('续窗双命名回读不一致，请先完成命名并核对原生名和标签，再确认接手');
     };
     const confirm=()=>{
       const data=review();
@@ -600,9 +622,10 @@ export async function successorClose(links,command,pane,check,deps={}) {
       if (!handed.owed && sched.listed(from.sessionId)?.length) throw Error('任务归属变化，任务已转交，保留两窗');
     });
     if (!blocked) try {steady();} catch(e) {if (!passing(e)) throw e;blocked=e;}
-    const facts={pane,successor:to.paneId,moved:handed.moved,unread:handed.unread,
+    const facts={pane,successor:to.paneId,moved:handed.moved,unread:handed.unread,...handed.summary,
       ...(handed.owed && {tasksOwed:true,tasksNote:'调度程序没响应，后台任务还没移交，已经记下，调度恢复后自动补。查欠账：'+tool+' owed'})};
     if (!blocked) {
+      if (offer.combinedNaming) checkTitle();
       const closed=await closePane(from,{herdr,sleep:wait});
       old.pair();
       if (closed.state==='closed') return await done({state:'closed',...facts},from,to);
@@ -648,6 +671,9 @@ export async function closeAccepted(links,pane,deps={}) {
         links.amend(pane,{...link.acceptance,taskIds:handed.ids,moved:handed.moved,unread:handed.unread,...(handed.owed && {owed:true})});
       }
       steady();
+      if (offer.combinedNaming && ((deps.title || nativeReadback)(to).title!==offer.name ||
+          !verifyHerdrTab(herdr,to.tabId,to.workspaceId,offer.name)))
+        return {state:'waiting',reason:'续窗双命名回读不一致，请先完成命名'};
     } catch(e) {
       if (e.input) return {state:'input',mark:e.input,ready:answered()};
       if (e.queued || passing(e)) return {state:'waiting',reason:e.message};

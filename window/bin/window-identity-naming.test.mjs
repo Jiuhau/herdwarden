@@ -963,3 +963,11 @@ test('a prompt is recognised by its ending or by the folder name, not by the sta
   for (const line of ['PS C:\\work>', 'user@host ~/work $', 'me  work   in pwsh at 16:46:47', '❯']) assert.equal(shellPromptShown('PowerShell 7.5.4\n' + line + '\n\n', 'C:\\code\\work'), true, line);
   for (const screen of ['', 'PowerShell 7.5.4', 'Loading personal and system profiles took 6200ms.']) assert.equal(shellPromptShown(screen, 'C:\\code\\work'), false, screen);
 });
+
+test('默认就绪探测先快后慢，保留原等待预算',async()=>{
+  let ms=0;
+  const intervals=[];
+  await awaitReadyProbe({graceMs:16000,now:()=>ms,wait:async n=>{intervals.push(n);ms+=n;},check:()=>true});
+  assert.deepEqual([...new Set(intervals)],[250,500,1000]);
+  assert.equal(ms,16000);
+});

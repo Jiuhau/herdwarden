@@ -13,7 +13,7 @@ import { verifiedCodexComposer } from './codex-native-handoff.mjs';
 import { findLostSession, knownSessions, reportSession } from './lost-session.mjs';
 import titleSignal from './window-title-signal.cjs';
 import { programInput, promptPane } from '../core/program-text.mjs';
-import { detectStartupPrompt, isBlockedStart, readScreen, settleStartup } from '../lib/startup-guard.mjs';
+import { detectStartupPrompt, isBlockedStart, readScreen, pollDelay, settleStartup } from '../lib/startup-guard.mjs';
 import { startInShell } from '../lib/shell-start.mjs';
 export { SHELL_WAIT_MS, shellPromptShown } from '../lib/shell-start.mjs';
 
@@ -35,12 +35,12 @@ export const codexNamingPrompt = name => `${NAMING_BOOTSTRAP}${windowNameCommand
 export const READY_GRACE_MS = 55_000;
 // Re-runs `check` until it stops reporting a failure or the grace runs out.
 // Returns the last failure, or null once the pane answered.
-export async function awaitReadyProbe({ check, graceMs = 0, wait, now = () => Date.now(), interval = 1000 }) {
+export async function awaitReadyProbe({ check, graceMs = 0, wait, now = () => Date.now(), interval }) {
   const deadline = now() + graceMs;
   for (;;) {
     const failure = check();
     if (!failure || now() >= deadline) return failure;
-    await wait(interval);
+    await wait(interval ?? pollDelay(now() - (deadline - graceMs)));
   }
 }
 const READY_BOOTSTRAP = '仅回复 READY，不要读取任务和调用工具。';
@@ -329,7 +329,7 @@ export async function nameCurrentWindow(value, {
       // 标签不等会话名：跨窗找人按的就是标签，它该先对。会话名慢一步或失败都单独汇报。
       // existing 是被动修复，不碰原生名，所以只在原生名已经对上时才修标签。
       const mayRename = mode === 'existing' ? session.status === 'verified' : !NO_TAB.has(session.status);
-      if (!verifyHerdrTab(herdr, live.tabId, live.workspaceId, name) && mode !== 'verify' && mayRename) {
+      if (mode !== 'verify' && mayRename && !verifyHerdrTab(herdr, live.tabId, live.workspaceId, name)) {
         // A passive startup hook must not take ownership of a shared tab.
         let passiveLabel;
         if (singlePaneOnly) {
@@ -495,7 +495,7 @@ const SESSION_WAIT_MS = 30_000, TITLE_WAIT_MS = 15_000;
 // This startup path owns the newly-created pane and can name it before handoff.
 export async function startNamedWindow({ name, kind, account = null, anchor, herdr, start, readTitle, env = process.env,
   findSession = findLostSession,
-  readyGraceMs = READY_GRACE_MS, resendDelayMs = 2000, initialCodexName = false,
+  readyGraceMs = READY_GRACE_MS, resendDelayMs = 2000, initialCodexName = false, onCombinedNaming,
   verifyCodexReady = verifiedCodexComposer, onCodexNativeReady = () => {}, onBlocked = () => {},
   now = () => Date.now(), wait = (ms) => new Promise(resolve => setTimeout(resolve, ms)) }) {
   if (!normalizeWindowName(name)) throw Error('无效窗口名，未启动');
@@ -527,18 +527,25 @@ export async function startNamedWindow({ name, kind, account = null, anchor, her
   let known = null, probe = initialPrompt && { text: initialPrompt }, regained = null, lost = '', lookedAt = -Infinity;
   try { known = account && knownSessions(kind, account, { env }); } catch { /* 不认 */ }
   /** 面板现在有没有会话。没有就认一次，认出来补报给 Herdr，只报一次。 */
-  const hasSession = () => {
-    if (guard().sessionId) return true;
+  const hasSession = (current = guard()) => {
+    if (current.sessionId) return true;
     if (regained || !known || !probe || now() - lookedAt < 1000) return false;
     lookedAt = now();
     try {
       const found = findSession({ kind, account, paneId: anchor.paneId, known, since, probe, herdr, env });
       lost = found.why ? `（Herdr 没登记上会话，自己认也没认成：${found.why}）` : '';
-      if (!found.id || guard().sessionId) return Boolean(guard().sessionId); // 找的工夫钩子报上来了，听它的
+      const reported = guard().sessionId;
+      if (!found.id || reported) return Boolean(reported); // 找的工夫钩子报上来了，听它的
       regained = found.id;
       reportSession(herdr, { kind, paneId: anchor.paneId, id: found.id });
     } catch (e) { lost = `（Herdr 没登记上会话，补报没成：${e.message}）`; }
     return Boolean(guard().sessionId);
+  };
+  const sessionPane = () => {
+    const current = guard();
+    if (current.sessionId) return current;
+    hasSession(current);
+    return guard();
   };
   let startupTimeout = null, nativeReady = false, nativeFailure = '', blockedStart = false, sawPrompt = false;
   // 停在启动提示上（信任文件夹等）就等用户点完。提示还在时发话等于替用户按回车，所以每次发话前都先过这一步。
@@ -581,8 +588,7 @@ export async function startNamedWindow({ name, kind, account = null, anchor, her
   });
   const bind = async () => {
     for (const until = now() + SESSION_WAIT_MS; ;) {
-      hasSession();
-      const live = guard();
+      const live = sessionPane();
       if (regained && live.sessionId && live.sessionId !== regained) throw Error('补报之后面板换了会话');
       if (sameWindow(live, live)) return live;
       if (now() >= until) throw Error('新面板未报告原生会话 ID' + lost);
@@ -692,10 +698,17 @@ export async function startNamedWindow({ name, kind, account = null, anchor, her
       if (!sameWindow(paneIdentity(after), guard())) throw Error('READY 读取后原生身份已变化');
     }
   };
+  // 仅限新开的自动交接窗。会话尚未上报或不是新会话时仍走命名探测。
+  if (onCombinedNaming && naming.combineHandoff && start && known) {
+    const live = guard();
+    if (sameWindow(live, live) && !known.has(live.sessionId)) {
+      onCombinedNaming();
+      return live;
+    }
+  }
   if (initialPrompt) {
     const failure = await awaitReadyProbe({ graceMs: readyGraceMs, wait, check: () => {
-      hasSession();
-      const live = guard();
+      const live = sessionPane();
       const current = herdr('agent', 'get', anchor.paneId)?.result?.agent;
       if (sameWindow(live, paneIdentity(current)) && settled(current)) return null;
       if (sameWindow(live, paneIdentity(current)) && (regained || read(live).title === name) &&
