@@ -5,6 +5,7 @@ import '../test/guarded.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { launchedWith } from '../lib/resume-checks.mjs';
 import { WINDOW } from '../lib/settings.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { bareShellTree, creationMs, foregroundClient, processArgs, idleProcessTree, inspectProcessTree, parentOf, PROCESS_LIST, windowsProcessTree } from './processes.mjs';
@@ -152,6 +153,29 @@ test('裸 shell 判定同样不把父 PID 被复用的旧进程算进来', () =>
     { ProcessId: 1400, ParentProcessId: SHELL, Name: 'GlowApp.exe', CreationDate: '/Date(1000)/' },
   ];
   assert.deepEqual(bareShellTree(info, list), [[SHELL, '/Date(2000)/']]);
+});
+
+test('Claude 搜索助手随客户端退出，直启补投和 cmd 旧窗都能认出本体', () => {
+  const info = { pane_id: 'w1:p1', shell_pid: SHELL, foreground_processes: [{ pid: 1100 }] };
+  const shell = proc(SHELL, 1, 'pwsh.exe', 'pwsh');
+  const cmd = proc(1100, SHELL, 'cmd.exe', 'cmd.exe /c "X:/tools/claude.cmd"');
+  const client = proc(1200, 1100, 'claude.exe', 'claude.exe --model opus');
+  const helper = proc(1300, 1200, 'claude.exe', 'rg --ant-search-server');
+  const list = [shell, cmd, client, helper];
+  assert.equal(foregroundClient(info, list, 'claude').proc, client);
+  assert.deepEqual(inspectProcessTree(info, list).workloads, []);
+
+  const direct = { ...info, foreground_processes: [{ pid: 1200, argv: ['claude.exe', '--model', 'opus'] }] };
+  const herdr = () => ({ result: { process_info: direct } });
+  const snapshot = () => [shell, { ...client, ParentProcessId: SHELL }, helper];
+  assert.ok(launchedWith(herdr, info.pane_id, ['--model', 'opus'], 'claude', snapshot));
+  assert.equal(launchedWith(herdr, info.pane_id, ['--model', 'other'], 'claude', snapshot), false);
+
+  for (const other of [{ ...helper, CommandLine: 'claude.exe --model opus' }, { ...helper, ParentProcessId: 1100 }]) {
+    const ambiguous = [shell, cmd, client, other];
+    assert.equal(foregroundClient(info, ambiguous, 'claude').ambiguous, true);
+    assert.equal(idleProcessTree(info, ambiguous), null);
+  }
 });
 
 test('空白续窗认出 cmd 启动链，客户端下面的后台活仍拦关窗', () => {
