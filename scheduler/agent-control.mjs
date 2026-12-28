@@ -23,8 +23,21 @@ export function createControl({ windowTools, background = createTools(), windowC
     const a = bg.get(name), b = win.get(aliases[name] || name);
     // 只有一边有的工具不用填 mode，填了也得是那一边
     const properties = { ...b?.inputSchema.properties, ...a?.inputSchema.properties, mode: a && b ? mode : { ...mode, description: `不用填，这个工具只管${a ? '后台任务' : '窗口'}` } };
+    const bgRequired = a?.inputSchema.required ?? [];
+    const winRequired = b?.inputSchema.required ?? [];
+    let required = a ? bgRequired : winRequired;
+    if (a && b) {
+      required = bgRequired.filter(key => winRequired.includes(key));
+      for (const [keys, label] of [[bgRequired, '后台必填'], [winRequired, '独立窗口必填']]) {
+        for (const key of keys) {
+          if (required.includes(key)) continue;
+          const field = properties[key];
+          properties[key] = { ...field, description: `${label}。${field.description ?? ''}` };
+        }
+      }
+    }
     // The chosen backend validates its complete schema before execution.
-    return { name, description: `${a?.description || b?.description}${a && b ? ' 用 mode 写明走哪边；task 填后台任务编号，或开独立窗口时返回的任务绝对路径，会自动认。' : ''}`, inputSchema: { type: 'object', properties, required: a && b ? [] : (a || b).inputSchema.required, additionalProperties: false } };
+    return { name, description: `${a?.description || b?.description}${a && b ? ' 用 mode 写明走哪边；task 填后台任务编号，或开独立窗口时返回的任务绝对路径，会自动认。' : ''}`, inputSchema: { type: 'object', properties, required, additionalProperties: false } };
   });
   function route(name, args) {
     const { mode: explicit, ...a } = args;

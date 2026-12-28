@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { blocksOf, joined, lastOutcome, PROGRESS, RUNNING, settle, stamp, stoppedAs, textOf, UNKNOWN, UUID } from './common.mjs';
 import screen from './codex-screen.mjs';
+import { launcherFile, needsBash } from '../launcher.mjs';
 
 const transportCodes = new Set([
   'response_stream_disconnected', 'response_too_many_failed_attempts', 'http_connection_failed',
@@ -78,6 +79,18 @@ const isUser = (row) => row.type === 'response_item' && row.payload?.type === 'm
 const userText = (row) => isUser(row) ? textOf(row.payload.content) : '';
 // 停止类钩子拦下时，它的话记成一条 user 消息（上下文到线提醒就是这么发的）
 const HOOK_PROMPT = /^\s*<hook_prompt\b[\s\S]*<\/hook_prompt>\s*$/;
+// Herdr 用 codex 这个命令名启动。主机登记的是无后缀脚本，Windows 还要用同名包装器。
+function handoffLaunchEnv({ id, launcher }) {
+  const file = launcher && launcherFile(launcher);
+  const missing = () => new Error(`账号 ${id} 找不到登记的 Codex 启动壳 ${launcher || '（未填写 launcher）'}，停止交接。`);
+  if (!file || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) throw missing();
+  if (process.platform !== 'win32' || path.parse(file).name.toLowerCase() !== 'codex' || (path.extname(file) && needsBash(file)))
+    throw Error(`账号 ${id} 的启动壳 ${file} 无法通过 Windows 的 codex 命令启动，停止交接。`);
+  if (!path.extname(file) && !fs.statSync(file + '.cmd', { throwIfNoEntry: false })?.isFile())
+    throw Error(`账号 ${id} 缺少 Windows 启动壳 ${file}.cmd，停止交接。`);
+  return { PATH: path.dirname(file) + path.delimiter + (process.env.PATH || ''), NoDefaultCurrentDirectoryInExePath: '1' };
+}
+
 export default {
   open: true,
   ownEnv: ['CODEX_THREAD_ID'],
@@ -141,6 +154,9 @@ export default {
   ...screen,
   process: {
     exe: /^codex\.exe$/i,
+    // npm 入口只转发参数，不能把服务端当成交互客户端。
+    forwardingScript: /^(?:"[^"]*node(?:\.exe)?"|\S*node(?:\.exe)?)\s+"?[^"]*\/node_modules\/@openai\/codex\/bin\/codex\.js"?(?:\s|$)/i,
+    interactive: args => !args.includes('app-server') && !['exec', 'review', 'mcp', 'login', 'logout'].includes(args[0]),
     startedBy: /^node\.exe$/i, // npm 装的：面板前台是 node 跑的入口脚本，真正的程序挂在它下面
     scriptForwards: true,       // 那个脚本只是转手，两层都算客户端
     helpers: [{ name: /^codex-code-mode-host\.exe$/i }],
@@ -182,6 +198,7 @@ export default {
 
   handoffByTool: true, // 续窗用派活工具读回交接正文
   handoff: {
+    launchEnv: handoffLaunchEnv,
     // 命名那句随启动给、交接首句走共享服务、用工具读回正文才算送到
     shared: true, resumes: true, sameAccount: true, readyGraceMs: 90_000,
   },

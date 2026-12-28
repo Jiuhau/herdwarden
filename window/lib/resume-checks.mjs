@@ -1,5 +1,6 @@
 // 开窗、补投前的几项核对：账号、启动参数、重名。面板空不空的判断在 skills/handoff/scripts/leftover-panes.mjs。
 import path from 'node:path';
+import { foregroundClient, processArgs, windowsProcessTree } from '../core/processes.mjs';
 import { agentList, agentOf } from '../../src/agents/index.mjs';
 import { accountHome, accountsOf, sessionFiles } from '../bin/agents-registry.mjs';
 import { claudeSessionRoots } from '../bin/claude-accounts.mjs';
@@ -18,10 +19,14 @@ export function foreignAccount(kind, sessionId, accountId) {
 }
 
 /** 客户端进程的命令行里原样带着本次的启动参数（模型、档位）。读不到命令行返回 false。 */
-export function launchedWith(herdr, paneId, launchArgs) {
+export function launchedWith(herdr, paneId, launchArgs, kind) {
   if (!launchArgs.length) return true;
-  const processes = herdr('pane', 'process-info', '--pane', paneId)?.result?.process_info?.foreground_processes ?? [];
-  return processes.some((item) => Array.isArray(item.argv) && item.argv.some((_, at) => launchArgs.every((arg, i) => item.argv[at + i] === arg)));
+  const info = herdr('pane', 'process-info', '--pane', paneId)?.result?.process_info;
+  if (info?.pane_id !== paneId) return false;
+  const { proc } = foregroundClient(info, windowsProcessTree([info.shell_pid]), kind);
+  if (!proc) return false;
+  const argv = info.foreground_processes.find(p => p.pid === proc.ProcessId)?.argv ?? processArgs(proc);
+  return Array.isArray(argv) && argv.some((_, at) => launchArgs.every((arg, i) => argv[at + i] === arg));
 }
 
 /** 本机还活着的会话名。重名时有的客户端（window.sessionsOf）会把新会话改成带后缀的名字，开窗前要避开。 */

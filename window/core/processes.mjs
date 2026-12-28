@@ -146,16 +146,74 @@ function relaunched(processes, byPid, clients) {
   return found;
 }
 
+function branch(pid, byPid, shell) {
+    const chain = [];
+    for (let n = 0; pid && n < 80; n++) {
+      const p = byPid.get(pid);
+      if (!p || chain.includes(p)) return [];
+      chain.push(p);
+      if (pid === shell) return chain;
+      pid = parentOf(p, byPid)?.ProcessId;
+    }
+    return [];
+}
+
 /** 面板的命令行下面，这一家客户端的进程（面板直接起的、经启动脚本或入口起的都算）。 */
 export function clientProcesses(info, processes, id) {
   const shell = info?.shell_pid, own = CLIENTS.find(client => client.id === id);
   if (!own || !Number.isSafeInteger(shell) || shell <= 0) return [];
   const byPid = new Map(processes.map(p => [p.ProcessId, p]));
-  const below = proc => {
-    for (let p = parentOf(proc, byPid), n = 0; p && n < 80; n++, p = parentOf(p, byPid)) if (p.ProcessId === shell) return true;
-    return false;
-  };
-  return processes.filter(p => matchesClient(own, p) && below(p));
+  return processes.filter(p => matchesClient(own, p) && p.ProcessId !== shell && branch(p.ProcessId, byPid, shell).length);
+}
+
+// 仅核验面板前台这一条启动链。客户端后代里的用户任务仍逐个走白名单。
+export function foregroundClient(info, processes, id) {
+  const shell = info?.shell_pid, front = info?.foreground_processes;
+  const fail = reason => ({ reason });
+  if (!Number.isSafeInteger(shell) || shell <= 0 || !front?.length) return fail('缺少面板 shell 或前台进程');
+  if (!processes?.length) return fail('读不到面板进程树');
+  const byPid = new Map(processes.map(p => [p.ProcessId, p]));
+  const ids = new Set(front.map(p => p.pid));
+  if (front.some(p => p.pid === shell || !branch(p.pid, byPid, shell).length))
+    return fail('前台进程不在本面板 shell 下');
+  const candidates = clientProcesses(info, processes, id);
+  if (!candidates.length) return fail('本面板下找不到客户端进程');
+  const client = CLIENTS.find(c => c.id === id);
+  const interactive = client.interactive ? candidates.filter(p => {
+    const args = processArgs(p);
+    return args && client.interactive(args);
+  }) : candidates;
+  if (!interactive.length) return fail('只有 app-server 或非交互进程，或命令行无法核验');
+  if (interactive.length !== 1) return { ...fail('本面板下有多个交互客户端进程'), ambiguous: true };
+  const proc = interactive[0], chain = branch(proc.ProcessId, byPid, shell);
+  const at = chain.findIndex(p => ids.has(p.ProcessId));
+  if (at < 0) return fail('交互进程不属于本面板前台进程树');
+  const direct = front.find(p => p.pid === proc.ProcessId);
+  if (direct && client.interactive && Array.isArray(direct.argv) && !client.interactive(direct.argv.slice(1)))
+    return fail('前台命令行显示为非交互进程');
+  const layers = chain.slice(1, at + 1);
+  const gateway = layers.length ? entryLayers(processes, byPid, shell, new Set(chain.map(p => p.ProcessId))) : new Set();
+  for (const layer of layers) {
+    if (gateway.has(layer.ProcessId)) continue;
+    if (client.forwardingScript && isNode(layer, client.forwardingScript)) continue;
+    if (wrapperShell.test(layer.Name) && new RegExp('(?:^|[/ "])' + literal(id) + '\\.(?:cmd|bat|ps1)(?:[" ]|$)', 'i').test(slashed(layer))) continue;
+    return fail('前台到客户端之间有未核验的启动进程');
+  }
+  return { proc, layers };
+}
+
+// 启动参数只认完整的引号分组。命令行缺失或截断时不猜。
+export function processArgs(proc) {
+  const parts = commandParts(proc?.CommandLine);
+  if (!parts) return null;
+  const tokens = [];
+  const pattern = /\s*(?:"((?:\\.|[^"\\])*)"|([^\s"]+))(?=\s|$)/gy;
+  while (pattern.lastIndex < parts[1].length) {
+    const match = pattern.exec(parts[1]);
+    if (!match) return null;
+    tokens.push(match[1] ?? match[2]);
+  }
+  return tokens;
 }
 
 // 白名单：客户端本体，和由它拉起、随窗口退出的服务。后代不跟着放行，各自再判。
@@ -211,26 +269,22 @@ export function inspectProcessTree(info, processes, { skip = new Set() } = {}) {
   if (!Number.isInteger(shell) || shell <= 0 || !foreground.length ||
       foreground.some(pid => !Number.isInteger(pid) || pid <= 0 || pid === shell)) return null;
   const byPid = new Map(processes.map(p => [p.ProcessId, p]));
-  const branch = (pid) => {
-    const chain = [];
-    for (let n = 0; pid && n < 80; n++) {
-      const p = byPid.get(pid);
-      if (!p || chain.includes(p)) return [];
-      chain.push(p);
-      if (pid === shell) return chain;
-      pid = parentOf(p, byPid)?.ProcessId;
-    }
-    return [];
-  };
-  const chains = foreground.map(branch);
+  const chains = foreground.map(pid => branch(pid, byPid, shell));
   if (chains.some(chain => !chain.length) || !byPid.get(shell)?.CreationDate) return null;
   const roots = new Set(chains.flat().map(p => p.ProcessId));
   const workloads = [];
   const viaEntry = entryLayers(processes, byPid, shell, roots);
+  // cmd → npm 脚本 → 客户端，或 cmd 直接起原生程序。只放行核实的那一条链。
+  const wrapped = foreground.some(pid => wrapperShell.test(byPid.get(pid)?.Name));
+  for (const client of wrapped ? CLIENTS : []) {
+    const { proc, layers } = foregroundClient(info, processes, client.id);
+    if (!proc || !layers.length) continue;
+    for (const p of [proc, ...layers]) viaEntry.add(p.ProcessId);
+  }
   const again = relaunched(processes, byPid, [...roots, ...viaEntry]);
   const held = new Map(); // 算在跑的活：进程 → 记进清单的那一项
   for (const proc of processes) {
-    if (roots.has(proc.ProcessId) || viaEntry.has(proc.ProcessId) || again.has(proc.ProcessId) || skip.has(proc.ProcessId) || !branch(proc.ProcessId).length) continue;
+    if (roots.has(proc.ProcessId) || viaEntry.has(proc.ProcessId) || again.has(proc.ProcessId) || skip.has(proc.ProcessId) || !branch(proc.ProcessId, byPid, shell).length) continue;
     if (isInfrastructure(proc, byPid, foreground)) continue;
     if (!proc.CreationDate) return null;
     // unreadable：命令行读不到所以认不出，和「认出来是别的进程」分开记

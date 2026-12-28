@@ -52,7 +52,6 @@ import { blankSession } from '../../../bin/blank-session.mjs';
 
 const LEVELS = commonEfforts();
 const LOG = path.join(os.homedir(), '.claude', 'auto-handoff.log');
-const homeCodexBin = path.join(os.homedir(), '.local', 'bin');
 const links = createHandoffLinks();
 
 function arg(name, dflt = null) {
@@ -108,14 +107,6 @@ function currentName(selfPane) {
 function nextName(title) {
   const numbered = title.match(/^续(\d+)·(.+)$/);
   return numbered ? `续${Number(numbered[1]) + 1}·${numbered[2]}` : `续2·${title}`;
-}
-
-function verifyCodexLaunch() {
-  // agent start uses the canonical `codex` command. Require the active Windows
-  // wrappers, which enforce the home route, and place them first on the pane PATH.
-  if (process.platform !== 'win32' || !['codex.cmd', 'codex.ps1'].every((f) => fs.existsSync(path.join(homeCodexBin, f)))) {
-    die(3, '找不到现役 home Codex 启动包装器；未交接，不回退到其他 Codex 入口。');
-  }
 }
 
 // 旧窗还在跑什么。和关窗用同一份进程检查，只是正在跑的这次调用不算。
@@ -453,12 +444,13 @@ if (target.handoff.effortByModel && !reuse) {
 for (const [key, value] of Object.entries(targetEnv)) splitArgs.push('--env', `${key}=${value}`);
 for (const key of Object.keys(cleanEnv())) if (!(key in targetEnv)) splitArgs.push('--env', `${key}=`);
 
-if (target.handoff.shared) {
-  splitArgs.push('--env', `PATH=${homeCodexBin}${path.delimiter}${process.env.PATH || ''}`,
-    '--env', 'NoDefaultCurrentDirectoryInExePath=1');
+if (target.handoff.launchEnv) {
+  try {
+    const env = target.handoff.launchEnv(accountOf(account));
+    for (const [key, value] of Object.entries(env)) splitArgs.push('--env', `${key}=${value}`);
+  } catch (error) { die(3, error.message); }
 }
 const parentAnchor = original.registration?.parent;
-if (target.handoff.shared) verifyCodexLaunch();
 function ownLedgers() {
   if (child) return [];
   const inherited = links.find(original.sessionId).filter(edge => sameWindow(edge.to, original))
@@ -647,7 +639,7 @@ try {
         const plain = value => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '');
         const matches = actual.model
           ? (!model || plain(actual.model).includes(plain(model)) || plain(model).includes(plain(actual.model))) && (!effort || !actual.effort || actual.effort === effort)
-          : launchedWith(herdr, newPane, launchArgs);
+          : launchedWith(herdr, newPane, launchArgs, targetKind);
         if (!matches) throw Error('续窗的模型或档位核不上，未补投');
       }
     }
@@ -703,9 +695,10 @@ try {
     if ((info.model && settings.model !== info.model) || (info.effort && settings.effort !== info.effort)) throw Error('Codex 续窗模型或档位与原窗不一致');
     const startup = codexNamingPrompt(name);
     const evidence = nativeCodexStartupEvidence(to, startup, { env: profile });
+    let reason;
     if (!evidence || nativeReadback(to, profile).title !== name ||
-        !verifiedCodexComposer(to, { herdr, expectedPrompt: startup, env: profile }) ||
-        !verifiedSharedCodexEndpoint(to, { herdr, env: profile })) throw Error('Codex 续窗命名、空输入或共享会话无法核验，未补投');
+        !verifiedCodexComposer(to, { herdr, expectedPrompt: startup, env: profile, onFailure: why => { reason = why; } }) ||
+        !verifiedSharedCodexEndpoint(to, { herdr, env: profile })) throw Error('Codex 续窗命名、空输入或共享会话无法核验，未补投' + (reason ? '：' + reason : ''));
     if (!sameTerminal(pending.from, from) || !sameTerminal(pending.to, to) || pending.name !== name ||
         path.resolve(pending.handoff).toLowerCase() !== path.resolve(handoff).toLowerCase() || pending.text !== taskFirst)
       throw Error('Codex 原交接待办与续投参数不一致');
@@ -776,8 +769,9 @@ try {
     else if (codexNativeStartupPrompt) {
       check();
       const composer = (window, options) => verifiedCodexComposer(window, { ...options, allowFocused: touched });
-      if (!composer(to, { herdr, expectedPrompt: codexNativeStartupPrompt, env: profile }))
-        throw Error('Codex 原生命名轮或可输入状态已变化，未投递交接');
+      let reason;
+      if (!composer(to, { herdr, expectedPrompt: codexNativeStartupPrompt, env: profile, onFailure: why => { reason = why; } }))
+        throw Error('Codex 原生命名轮或可输入状态已变化，未投递交接' + (reason ? '：' + reason : ''));
       if (verifiedSharedCodexEndpoint(to, { herdr, env: profile })) {
         await submitSharedCodexHandoff(to, codexNativeStartupPrompt, taskFirst, { herdr, env: profile, check, settings:{model,effort}, ready: composer });
       } else {
