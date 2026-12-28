@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { agentOf } from '../../../../src/agents/index.mjs';
 import { agyCacheDir, client, sessionOwner } from '../../../bin/agents-registry.mjs';
 
@@ -30,10 +29,15 @@ function* recentRecords(file) {
 export function nativeSessionSettings(kind, id, { file, cache, now = Date.now() } = {}) {
   if (!/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(id || '')) return {};
   try {
-    if (agentOf(kind).window?.settingsInCache) {
-      const o = JSON.parse(fs.readFileSync(path.join(cache ?? agyCacheDir(), `ctx-${id}.json`), 'utf8'));
-      if (o.version !== 1 || o.known !== true || o.conversationId !== id || !Number.isFinite(o.ts) || now - o.ts > 120000 || o.ts > now + 5000) return {};
-      return { model: o.model || null, effort: o.effort || null, ctx: o.used ?? null };
+    const own = agentOf(kind);
+    if (own.window?.settingsInCache) {
+      const usage = () => {
+        const owner = sessionOwner(kind, id);
+        const context = own.context;
+        if (!owner || !context?.file || !context.usage) return null;
+        return context.usage(context.file(owner.home, id));
+      };
+      return own.window.settingsInCache({ id, cache: cache ?? agyCacheDir(), now, usage });
     }
     file ??= sessionOwner(kind, id)?.file;
     if (!file) return {};

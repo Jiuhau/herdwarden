@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { nativeSessionSettings, handoffSettings } from './session-settings.mjs';
 
@@ -34,4 +35,20 @@ test('actual session selection overrides a handoff recommendation and survives a
   assert.deepEqual(handoffSettings('codex','claude',{model:'gpt-6.2-sol',effort:'ultra'}),{model:null,effort:'max'});
   assert.deepEqual(handoffSettings('claude','agy',{model:'opus',effort:'high'},{model:'gemini-4-neon-medium'}),{model:'gemini-4-neon-medium',effort:'medium'});
   assert.deepEqual(handoffSettings('codex','codex',{}, {fallbackEffort:'medium'}),{model:null,effort:'medium'});
+});
+
+test('agy 缺状态栏时从会话库读用量，生成记录里的型号不能当当前选择', t => {
+  const id = 'session-without-cache';
+  const dir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'conversations');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, id + '.db');
+  t.after(() => fs.rmSync(file, { force: true }));
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB)');
+  const model = Buffer.from('gemini-test');
+  // 字段 1.4 的输入和缓存用量，1.19 的生成型号。
+  const row = Buffer.concat([Buffer.from([10, 9 + model.length, 34, 4, 16, 20, 40, 30, 154, 1, model.length]), model]);
+  db.prepare('INSERT INTO gen_metadata(data) VALUES(?)').run(row);
+  db.close();
+  assert.deepEqual(nativeSessionSettings('agy', id), { ctx: 50 });
 });

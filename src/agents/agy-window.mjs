@@ -210,8 +210,9 @@ export default {
     const catalog = listAgyCatalog(accountArgs, { requested: step.model, effort: step.effort }), r = resolveAgyModel(step.model, step.effort, { catalog });
     return { model: r.model, effort: r.effort, args: [...accountArgs, ...r.args], matches: (observed, now) => agyModelMatches(observed, now, catalog) };
   },
-  /** 续窗的启动参数：没指定型号就用默认族，档位不支持就降到它有的最近一档。 */
+  /** 没核到型号时交给客户端自己的设置，不能猜型号或档位。 */
   async resolve(model, effort, { accountArgs }) {
+    if (model == null) return { model: null, effort: null, args: [...accountArgs], warning: '未核到型号，续窗使用客户端自己的设置。' };
     const { resolveAgyModel } = await import('../../window/skills/handoff/scripts/agy_model.mjs');
     const r = resolveAgyModel(model, effort, { accountArgs });
     return { ...r, args: [...accountArgs, ...r.args] };
@@ -241,7 +242,18 @@ export default {
   proofInDb: true,      // 对话记录可能还没有，证据在库里
   retriesErrors: true,  // 错误步后面可能还在自动重试，不拿它推翻「在干活」
   said: (row) => row.type === 'USER_INPUT' ? { text: request(row) ?? String(row.content ?? '') } : row.type === 'PLANNER_RESPONSE' ? 'reply' : 'unknown',
-  settingsInCache: true, // 型号、档位、用量看状态栏写的快照
+  // 会话库里的型号是生成时的选择，可能是辅助模型，也不含当前档位。
+  settingsInCache({ id, cache, now, usage }) {
+    let snap;
+    try { snap = JSON.parse(fs.readFileSync(path.join(cache, `ctx-${id}.json`), 'utf8')); }
+    catch { snap = null; }
+    if (snap?.version === 1 && snap.known === true && snap.conversationId === id &&
+        Number.isFinite(snap.ts) && now - snap.ts <= 120000 && snap.ts <= now + 5000) {
+      return { model: snap.model || null, effort: snap.effort || null, ctx: snap.used ?? usage()?.used ?? null };
+    }
+    const record = usage();
+    return record ? { ctx: record.used } : {};
+  },
   /** 巡查按状态栏快照里的型号和窗口大小认，跟它自己的钩子一致。 */
   snapshot: ({ cacheDir, sessionId }) => {
     const snap = JSON.parse(fs.readFileSync(path.join(cacheDir(), `ctx-${sessionId}.json`), 'utf8'));
@@ -299,7 +311,12 @@ export default {
       if (env.ANTIGRAVITY_CONVERSATION_ID !== sessionId) throw Error('agy 原生会话与旧面板身份不符');
       const id = cleanId(env.ANTIGRAVITY_CONVERSATION_ID);
       if (!id) throw new Error('agy 会话身份未知');
-      const snap = JSON.parse(fs.readFileSync(path.join(cacheDir(), `runtime-${id}.json`), 'utf8'));
+      let snap;
+      try { snap = JSON.parse(fs.readFileSync(path.join(cacheDir(), `runtime-${id}.json`), 'utf8')); }
+      catch (e) {
+        if (e.code === 'ENOENT') return { checkProcesses: true };
+        throw e;
+      }
       if (snap.version !== 1 || snap.conversationId !== id || snap.known !== true || !Number.isFinite(snap.ts) ||
           Date.now() - snap.ts > 10000 || snap.ts > Date.now() + 1000 ||
           !Number.isInteger(snap.taskCount) || snap.taskCount < 0 ||

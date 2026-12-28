@@ -70,8 +70,7 @@ test('底下真有输入框：引用过、带着子代理清单、状态栏里�
   }
   assert.equal(blocker('working', page(QUOTE, box('', [...FOOT, ...agents]))), null);
   assert.equal(claudeQueueBox(page(QUOTE, RULE, '❯ 第一行', '  第二行', RULE, FOOT)), 'draft');
-  // 空闲时打了好几行，这份判断认不准（报 unreadable 不是 draft）：一样不能往里投
-  assert.equal(blocker('idle', page(QUOTE, RULE, '❯ 第一行', '  第二行', RULE, FOOT)), 'unreadable');
+  assert.equal(blocker('idle', page(QUOTE, RULE, '❯ 第一行', '  第二行', RULE, FOOT)), 'draft');
   assert.equal(blocker('working', page(QUOTE, RULE, '❯ 第一行', '  第二行', RULE, FOOT)), 'draft');
   assert.equal(claudeQueueBox(page('正文', box(), '', '  Do you want to proceed?', '❯ 1. Yes', '  esc to cancel')), 'busy');
 });
@@ -105,5 +104,14 @@ test('Pi 1.12 运行中、滚动、窄屏和七行页脚，输入框上方的队
         show('', top.replace('Working', '↑ 2 more')), show('草稿\n'), show('草稿\n' + '─'.repeat(width) + '\n'), show() + '\n选择', show() + '\nother'])
         assert.notEqual(check(bad), 'empty');
     }
+  }
+});
+
+test('Claude 只把整段暗色的单行建议当空框', () => {
+  const suggestion = '\xa0\x1b[0m\x1b[2m看看 handoff-claude.txt 写好没有\x1b[0m';
+  for (const check of [s => composerState('claude', s), claudeQueueBox]) {
+    assert.equal(check(page(box(suggestion))), 'empty');
+    for (const text of [suggestion + '真', '\x1b[2m建议\x1b[22m真', '看看 handoff-claude.txt 写好没有', suggestion + '\n第二行'])
+      assert.equal(check(page(box(text))), 'draft');
   }
 });

@@ -192,3 +192,25 @@ test('默认信任只补缺失依据，预览不写，明确拒绝和过宽目�
   assert.equal(run(work).state, 'carried');
   assert.equal(run(work).state, 'already');
 });
+
+test('Claude 默认目录按是否设置目录变量选配置，目标账号继承父目录', t => {
+  for (const configured of [false, true]) {
+    const f = setup(t), [id] = f.pair('claude');
+    const item = f.data.accounts.find(a => a.id === id);
+    item.home = path.join(f.home, '.claude');
+    item.env = configured ? { CLAUDE_CONFIG_DIR: item.home } : {};
+    const file = path.join(configured ? item.home : f.home, '.claude.json');
+    const other = path.join(configured ? f.home : item.home, '.claude.json');
+    const dir = f.dir('work'), child = f.dir('work/child');
+    f.put(file, '{"projects":{}}');
+    f.put(other, '{"projects":{}}');
+    assert.equal(f.run('claude', id, dir).state, 'none');
+    assert.equal(f.run('claude', id, dir, { userDirs: [dir] }).state, 'carried');
+    const saved = fs.readFileSync(file, 'utf8');
+    assert.ok(JSON.parse(saved).projects[slash(dir)].hasTrustDialogAccepted);
+    assert.equal(f.run('claude', id, child, { userDirs: [child] }).state, 'already');
+    assert.equal(fs.readFileSync(file, 'utf8'), saved);
+    assert.equal(fs.readFileSync(other, 'utf8'), '{"projects":{}}');
+    assert.equal(f.run('claude', id, f.dir('work-other')).state, 'none');
+  }
+});

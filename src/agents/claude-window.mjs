@@ -246,6 +246,24 @@ function registered(home, strict = false) {
 }
 const pendingFile = (home, sessionId) => path.join(home, '.claude', 'window-title-pending', sessionId + '.txt');
 
+// Claude 的常驻语法分析器。只认完整的启动参数、解析入口和逐帧读写循环。
+function syntaxWorker(command) {
+  const match = command.match(/^\s*(?:"[^"]+"|\S+)\s+-NoProfile\s+-NonInteractive\s+-NoLogo\s+-EncodedCommand\s+([A-Za-z0-9+/]+={0,2})\s*$/i);
+  if (!match || match[1].length > 32768) return false;
+  const bytes = Buffer.from(match[1], 'base64');
+  if (bytes.length % 2 || bytes.toString('base64') !== match[1]) return false;
+  const script = bytes.toString('utf16le').trim();
+  return script.startsWith("trap{exit 1};$env:PSModulePath=$PSHOME+'/Modules';$env:PATH=$PSHOME;$ErrorActionPreference='SilentlyContinue';$parseScript={") &&
+    /\$EncodedCommand\s*=\s*\[Console\]::In\.ReadToEnd\(\)/.test(script) &&
+    /\$Command\s*=\s*\[System\.Text\.Encoding\]::UTF8\.GetString\(\[System\.Convert\]::FromBase64String\(\$EncodedCommand\)\)/.test(script) &&
+    /\[System\.Management\.Automation\.Language\.Parser\]::ParseInput\(\s*\$Command,\s*\[ref\]\$tokens,\s*\[ref\]\$parseErrors\s*\)/.test(script) &&
+    script.includes('};$realInput=[Console]::In;') &&
+    script.includes('while($null -ne ($frame=$realInput.ReadLine())){') &&
+    script.includes('[Console]::SetIn([IO.StringReader]::new($part[2]));$answer=-join(&$parseScript);') &&
+    script.endsWith('[Console]::Out.Flush();$known=$count}') &&
+    !/\b(?:Invoke-Expression|iex|Invoke-Command|Start-Process)\b|[&.]\s*\$(?:Command|EncodedCommand)\b/i.test(script);
+}
+
 export default {
   // ---- 开窗 ----
   open: true,
@@ -344,7 +362,9 @@ export default {
   process: {
     exe: /^claude(?:-[a-z0-9]+)?\.exe$/i,
     // 自带的搜索助手（rg --ant-search-server，进程名是客户端本身），随窗口退出（2026-12-19）
-    helpers: [{ name: /^claude(?:-[a-z0-9]+)?\.exe$/i, command: /^\s*"?rg"?\s+--ant-search-server\s*$/i }],
+    helpers: [
+      { name: /^(?:powershell|pwsh)\.exe$/i, command: syntaxWorker },
+      { name: /^claude(?:-[a-z0-9]+)?\.exe$/i, command: /^\s*"?rg"?\s+--ant-search-server\s*$/i }],
   },
 
   // ---- 起名 ----

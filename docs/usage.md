@@ -51,6 +51,8 @@ function claude-managed {
 | 定时巡查开着的窗口，往里发上面两种话 | 开 | `cli.mjs patrol on\|off`；只记录不发送用 `patrol-send off` |
 | 同一家有多个自动账号时，自动挑号、用完换号 | 关，按客户端同意才开 | `herdr-setup.mjs agree <客户端>`；撤销用 `revoke` |
 
+Antigravity 的巡查从会话库 `conversations/<会话编号>.db` 的 `gen_metadata` 读取上下文用量和窗口大小。缺少窗口大小时按短窗口提前提醒。状态栏快照 `cache/ctx-<会话编号>.json` 可补充窗口大小和当前型号。会话库里有多种生成记录，无法据此确认当前选择。交接时读不到型号就用客户端自己的设置，结果会提示。没有后台状态快照时，交接前检查旧窗的进程树，自动关窗仍需空闲快照。
+
 `cli.mjs` 在 `$hm\scheduler`，`herdr-setup.mjs` 在 `$hm\bin`。客户端参数可填 `claude`、`codex`、`agy`、`kimi` 或 `pi`。省略该参数时，设置对全部五个客户端生效。
 
 ### 同一家加第二个账号

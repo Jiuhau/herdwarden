@@ -8,6 +8,7 @@ import { scriptArg } from '../lib/settings.mjs';
 import { agentOf, labelOf, unsupported } from '../../src/agents/index.mjs';
 import { accountHome, accountsOf, currentHome, dispatchClients, sessionHome } from './agents-registry.mjs';
 import { getHerdrPane, herdrCall, identifyWindow, paneIdentity, sameTerminal, sameWindow } from './window-identity.mjs';
+import { createHandoffLinks } from '../skills/handoff/scripts/handoff-links.mjs';
 import { composerState } from '../window-state.mjs';
 import { verifiedCodexComposer } from './codex-native-handoff.mjs';
 import { findLostSession, knownSessions, reportSession } from './lost-session.mjs';
@@ -276,7 +277,7 @@ export async function nameCurrentWindow(value, {
     const { naming } = agentOf(identity.client).window;
     return naming.queued ? registerPending(name, identity.client, env, home) : naming.typed ? typeRename(name, identity, herdr) : naming.apply(name, identity, { env });
   },
-  singlePaneOnly = false,
+  singlePaneOnly = false, pendingCompletion = false, links = createHandoffLinks(),
   readbackMs = 2000, // a cold Kimi can persist its /title well after the prompt returns
 } = {}) {
   const name = normalizeWindowName(value);
@@ -364,6 +365,14 @@ export async function nameCurrentWindow(value, {
           if (fresh?.tab_id !== live.tabId || fresh.workspace_id !== live.workspaceId || fresh.pane_count !== 1 ||
               String(fresh.label ?? '') !== passiveLabel) throw Error('标签已变化，未自动更改');
         }
+        // 延迟落地的原生改名可能晚于续窗命名。旧窗交接期间和接手后都让出标签。
+        if (pendingCompletion) {
+          const link = links.read(live.paneId);
+          const tab = herdr('tab', 'get', live.tabId)?.result?.tab;
+          if (links.busy(live.paneId) || (link?.closes && sameWindow(link.from, live)) ||
+              tab?.tab_id !== live.tabId || tab.workspace_id !== live.workspaceId || tab.pane_count !== 1)
+            throw Error('标签已共享或正在交接，保留现有标签名');
+        }
         herdr('tab', 'rename', live.tabId, name);
       }
       const after = getHerdrPane(live.paneId, { env, herdr });
@@ -388,6 +397,7 @@ export async function completeClaudePending(value, {
   identify = () => identifyWindow({ env, herdr }),
   readTitle = (identity) => nativeReadback(identity, env, home),
   wait = () => new Promise(resolve => setTimeout(resolve, 250)),
+  links,
   acknowledge = ({ client, sessionId }, name) => {
     const file = agentOf(client).window.naming.pendingFile(home, sessionId);
     try { if (fs.readFileSync(file, 'utf8') === name) fs.unlinkSync(file); }
@@ -408,7 +418,7 @@ export async function completeClaudePending(value, {
   for (let i = 0; i < 20; i++) {
     if (pendingState(initial).title === name) {
       const result = await nameCurrentWindow(name, {
-        env, herdr, identify: () => {
+        env, herdr, links, pendingCompletion: true, identify: () => {
           const current = identify();
           const same = initial.reason === 'outside-herdr'
             ? current.reason === 'outside-herdr' && current.sessionId === initial.sessionId

@@ -240,7 +240,13 @@ if (!source?.handoff) die(3, unsupported(sourceKind, '自动交接') + '，未�
 let idleChecked, launchCursor;
 if (source.handoff.detaches) {
   try {
-    source.handoff.assertIdle({ env: process.env, sessionId: original.sessionId, cacheDir: agyCacheDir });
+    const status = source.handoff.assertIdle({ env: process.env, sessionId: original.sessionId, cacheDir: agyCacheDir });
+    if (status?.checkProcesses) {
+      const raw = herdr('pane', 'get', selfPane)?.result?.pane;
+      if (!sameTerminal(original, paneIdentity(raw)) || original.tabId !== raw.tab_id) throw Error('旧面板已换会话');
+      const busy = busyChildren(raw);
+      if (busy.length) throw Error('旧窗还有后台进程：' + busy.map(p => `${p.pid} ${p.name}`).join('、'));
+    }
     launchCursor=captureCursor(original);
     if (!launchCursor && !flag('dry-run')) throw Error('旧窗口原生记录不明，不能核查交接期间新增输入');
     idleChecked=true;
@@ -358,12 +364,12 @@ const target = agentOf(targetKind).window;
 const info = nativeSessionSettings(sourceKind, original.sessionId);
 let { model, effort } = reuse ?? handoffSettings(sourceKind, targetKind, info, { model: wantModel, effort: explicitEffort, fallbackEffort });
 // 型号要换成它认的写法的，开窗前先换好，连启动参数一起给
-let targetArgs = null;
+let targetArgs = null, warning;
 if (target.resolve && !resume && !reuse) {
   try {
     const accountArgs = accountOf(account).args;
     const inheritedEffort = sourceKind === targetKind && !wantModel && !explicitEffort && info.effort;
-    ({ model, effort, args: targetArgs } = await target.resolve(model, effort, { accountArgs }));
+    ({ model, effort, args: targetArgs, warning } = await target.resolve(model, effort, { accountArgs }));
     if (inheritedEffort && effort !== inheritedEffort) throw Error(`目标 ${labelOf(targetKind)} 账号不支持原会话档位 ${inheritedEffort}`);
   }
   catch (e) { die(2, `${e.message}
@@ -485,7 +491,7 @@ if (flag('dry-run') && !resume) {
   const reuseProblem = !reuse || reuse.sent || restart ? null : occupiedReason(getHerdrPane(reuse.paneId, { herdr }));
   console.log(JSON.stringify({ dryRun: true, oldPane, sourceKind, targetKind, account, name, model, effort, cwd, trust, reuse: reuse?.paneId ?? null, reuseProblem,
     closePane: selfPane, closedBy: 'successor-after-acceptance', splitArgs: splitArgs.map(a => a.startsWith('DISPATCH_TOKEN=') ? 'DISPATCH_TOKEN=[redacted]' : a),
-    naming: 'startNamedWindow', launchArgs, first: firstAll() }, null, 1));
+    naming: 'startNamedWindow', warning, launchArgs, first: firstAll() }, null, 1));
   process.exit(0);
 }
 
@@ -828,6 +834,7 @@ try {
   unlock();
   unlock = null;
   log(`待续窗接手 ${name}：旧面板 ${from.paneId}/${from.sessionId} → 新面板 ${to.paneId}/${to.sessionId}，${handoff}`);
+  if (warning) console.log(warning);
   console.log('续窗已收到交接，等待续窗核对并接手。原窗现在停止业务、结束本轮并保持空闲，勿再次发起交接或自行关窗。');
 } catch (e) {
   let cleaned = false;

@@ -971,3 +971,17 @@ test('默认就绪探测先快后慢，保留原等待预算',async()=>{
   assert.deepEqual([...new Set(intervals)],[250,500,1000]);
   assert.equal(ms,16000);
 });
+
+test('迟到的原生改名不覆盖续窗标签，交接失败后可以照常同步', async () => {
+  const env = { ...baseEnv, CLAUDE_CODE_SESSION_ID: 'session-one' };
+  for (const paneCount of [2, 1]) {
+    const f = fixture({ caller: live('claude'), paneCount, label: '续2·新名' });
+    const identify = () => inspect(f, { env });
+    const options = { ...f, env, identify, readTitle: () => ({ title: expected, pending: expected }), acknowledge: () => {} };
+    const links = { read: () => ({ from: identify(), closes: true }), busy: () => false };
+    assert.equal((await completeClaudePending(expected, { ...options, links })).complete, false);
+    assert.ok(noWrites(f.calls));
+    assert.equal((await completeClaudePending(expected, options)).complete, paneCount === 1);
+    assert.equal(tabRenameOnly(f.calls), paneCount === 1);
+  }
+});
