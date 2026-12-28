@@ -510,6 +510,27 @@ test('打开发送：四家各提醒一次，文案按客户端；没装钩子�
   assert.equal(new Set(to(w, claude).map((s) => s.key)).size, 3, '三次用不同的编号，不会被当成同一条');
 });
 
+test('上下文提醒按上次送达用量算增量，压缩后重新计数', async t => {
+  const w = world(t);
+  w.sending = true;
+  const p = w.add('claude');
+  const check = async (used, count) => {
+    w.now += 58_000;
+    p.usage(used);
+    await w.run();
+    assert.equal(to(w, p).length, count, String(used));
+  };
+  w.result = { how: 'queue', delivery: 'received' };
+  await check(498_217, 1);
+  await check(504_490, 1);
+  await check(548_216, 1);
+  w.result = { how: 'queue', delivery: 'sending' };
+  await check(548_217, 2);
+  await check(551_000, 2);
+  await check(449_999, 2);
+  await check(450_000, 3);
+});
+
 test('钩子说过的不再说；钩子装着时先等它 60 秒', async (t) => {
   const w = world(t);
   w.sending = true;

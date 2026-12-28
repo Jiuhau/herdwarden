@@ -346,11 +346,12 @@ export async function refreshQuotas(config, ledger, {
       };
       if (due(state)) {
         await withLock(paths.directory, 'login:' + account.id, async () => {
-          if (!due(load(account.id).state)) return;
+          const current = load(account.id).state;
+          if (!due(current)) return;
           const checkingAt = clock();
           let auth;
           const files = loginFiles();
-          try { auth = await login(context, account); } catch { return; }
+          try { auth = await login({ ...context, previousLogin: current?.login ?? null, forceLogin }, account); } catch { return; }
           if (!auth || auth.auth === 'unknown') return;
           const at = clock();
           await save(account.id, ({ entry, state }) => {

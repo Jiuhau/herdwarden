@@ -1,6 +1,7 @@
 import { registryFile } from './setup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -690,6 +691,51 @@ test('agy 登录检查只发握手和空会话，超时不算登出', async () =
   assert.equal(agy.parseSession({ error: { code: -32603 } }).auth, 'unknown');
 });
 
+test('agy 同账号复用订阅，登出跳过探测，强刷后只清理本次空会话', async t => {
+  const { directory } = fixture(t);
+  const trace = join(directory, 'trace');
+  const launcher = join(directory, 'fake.sh');
+  const brain = join(directory, 'antigravity-cli', 'brain', 'probe-id');
+  const identity = 'test@example.invalid';
+  const accountHash = createHash('sha256').update(identity).digest('hex');
+  const previousLogin = { auth: 'in', subscriptionName: 'Pro', accountHash };
+  const account = { ...pick('main-agy')[0], launcher, home: directory, args: [], route: 'direct' };
+  const context = { config: { gitBash }, directory, left: limit => limit, previousLogin };
+  writeFileSync(launcher, `#!/bin/sh
+echo "$*" >> '${trace.replaceAll('\\', '/')}'
+case "$1" in
+  login) echo "  ${identity}  " ;;
+  acp) read init; echo '{"id":1,"result":{"protocolVersion":1}}'
+       read session; echo '{"id":2,"result":{"sessionId":"probe-id","_meta":{"antigravity":{"tier":{"id":"g1","name":"Pro"}}}}}' ;;
+  conversations) sleep 0.2; echo cleaned >> '${trace.replaceAll('\\', '/')}' ;;
+esac
+`);
+  const login = changes => agy.readLogin({ ...context, ...changes }, account);
+  const cached = { ...previousLogin, authSource: 'agy-login-status' };
+  assert.deepEqual(await login(), cached);
+  const commands = () => readFileSync(trace, 'utf8').trim().split('\n');
+  assert.deepEqual(commands(), ['login --status']);
+  mkdirSync(join(brain, 'scratch', 'nested'), { recursive: true });
+  mkdirSync(join(brain, '.user_uploaded'));
+  const refreshed = { ...previousLogin, authSource: 'agy-acp' };
+  assert.deepEqual(await login({ forceLogin: true }), refreshed);
+  assert.deepEqual(await login(), cached);
+  assert.deepEqual(commands().slice(1), ['login --status', 'acp --disable-telemetry',
+    'conversations clean --yes probe-id', 'cleaned', 'login --status']);
+  assert.equal(existsSync(brain), false);
+  mkdirSync(join(brain, 'scratch'), { recursive: true });
+  const file = join(brain, 'scratch', 'keep.txt');
+  writeFileSync(file, 'keep');
+  assert.deepEqual(await login({ previousLogin: { ...previousLogin, accountHash: 'changed' } }), refreshed);
+  assert.deepEqual(await login(), cached);
+  assert.equal(readFileSync(file, 'utf8'), 'keep');
+  assert.equal(commands().filter(line => line === 'cleaned').length, 2);
+  writeFileSync(launcher, '#!/bin/sh\necho "$*" >> "' + trace.replaceAll('\\', '/') + '"\nexit 1\n');
+  const before = commands().length;
+  assert.deepEqual(await login({ forceLogin: true }), { auth: 'out', authSource: 'agy-login-status' });
+  assert.deepEqual(commands().slice(before), ['login --status']);
+});
+
 test('agy 出数就先用上，不等它收尾，也不提前结束它；同一个号的登录检查等它退出再起', async t => {
   const paths = fixture(t), trace = join(paths.directory, 'trace.txt'), script = join(paths.directory, 'agy.sh');
   const usage = JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [
@@ -706,7 +752,7 @@ echo "end $1" >> '${trace.replaceAll('\\', '/')}'
   assert.deepEqual(read.windows.map(row => row.remainingPercent), [40]);
   assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n'), ['start usage skip=1'], '返回时它还没收尾');
   await agy.readLogin(context, account);
-  assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n'), ['start usage skip=1', 'end usage', 'start acp skip=1', 'end acp']);
+  assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n'), ['start usage skip=1', 'end usage', 'start login skip=1', 'end login', 'start acp skip=1', 'end acp']);
 });
 
 test('Codex 官方接口给登录、套餐和额度，不带出邮箱；失败才读会话记录', async () => {

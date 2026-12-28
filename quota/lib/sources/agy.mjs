@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { lstat, readdir, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { observeQuery } from '../events.mjs';
 import { failureOf } from '../failure.mjs';
@@ -122,7 +124,7 @@ export function parseSession(response) {
 }
 
 // Official ACP handshake plus one empty session. No prompt is ever sent.
-export function readAcp(command, timeoutMs) {
+export function readAcp(command, timeoutMs, onSession = () => {}) {
   let asked = false;
   return jsonChild(command, {
     timeoutMs, fallback: () => ({ auth: 'unknown' }),
@@ -131,15 +133,74 @@ export function readAcp(command, timeoutMs) {
       if (value?.id === 1 && value.result?.protocolVersion === 1 && !asked) {
         asked = true;
         send({ id: 2, method: 'session/new', params: { cwd: command.cwd, mcpServers: [] } });
-      } else if (value?.id === 2 || (value?.id === 1 && value.error)) finish(parseSession(value));
+      } else if (value?.id === 2 || (value?.id === 1 && value.error)) {
+        if (value.id === 2 && value.result?.sessionId) onSession(value.result.sessionId);
+        finish(parseSession(value));
+      }
     }
   });
+}
+
+async function readLoginStatus(context, account) {
+  const probe = await capture({
+    ...command(context, account, ['login', '--status']), timeoutMs: context.left(5000)
+  });
+  if (probe.timedOut || probe.launchError || probe.code == null) return null;
+  const output = probe.stdout.trim() || probe.stderr.trim();
+  if (probe.code !== 0) {
+    if (probe.code === 1 || /not signed in|please sign in|signed out/i.test(probe.stdout + '\n' + probe.stderr)) {
+      return { auth: 'out', authSource: 'agy-login-status' };
+    }
+    return null;
+  }
+  if (!output) return null;
+  const accountHash = createHash('sha256').update(output).digest('hex');
+  return { auth: 'in', authSource: 'agy-login-status', accountHash };
+}
+
+// 先核对整棵目录，再从叶子往上只删空目录。遇到链接、文件或并发写入就停。
+async function removeEmptyBrain(home, sessionId) {
+  if (!home) return;
+  const root = join(home, 'antigravity-cli', 'brain');
+  if ((await lstat(root)).isSymbolicLink()) return;
+  const empty = [];
+  async function inspect(dir) {
+    if (!(await lstat(dir)).isDirectory()) return false;
+    for (const name of await readdir(dir)) {
+      if (!await inspect(join(dir, name))) return false;
+    }
+    empty.push(dir);
+    return true;
+  }
+  if (await inspect(join(root, sessionId))) {
+    for (const dir of empty) await rmdir(dir);
+  }
+}
+
+async function cleanSession(context, account, sessionId) {
+  if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(sessionId)) return;
+  const probe = await capture({
+    ...command(context, account, ['conversations', 'clean', '--yes', sessionId]), timeoutMs: 15_000
+  });
+  if (probe.code === 0 && !probe.timedOut) await removeEmptyBrain(account.home, sessionId);
 }
 
 export async function readLogin(context, account) {
   if (!wrapped(account)) return { auth: 'unknown' };
   await leaving.get(account.id);
-  return observeQuery(context, 'agy-acp', () => readAcp({
-    ...command(context, account, ['acp', '--disable-telemetry']), cwd: context.directory
-  }, context.left(22_000)), result => result.auth === 'in' ? null : { kind: result.auth === 'out' ? 'signed_out' : 'unknown' });
+  const status = await readLoginStatus(context, account).catch(() => null);
+  if (status?.auth === 'out') return status;
+  const previous = context.previousLogin;
+  if (!context.forceLogin && status && previous?.auth === 'in' && previous.subscriptionName &&
+      previous.accountHash === status.accountHash) {
+    return { ...status, subscriptionName: previous.subscriptionName };
+  }
+  return observeQuery(context, 'agy-acp', async () => {
+    let sessionId;
+    const login = await readAcp({
+      ...command(context, account, ['acp', '--disable-telemetry']), cwd: context.directory
+    }, context.left(22_000), id => { sessionId = id; });
+    if (sessionId) leaving.set(account.id, cleanSession(context, account, sessionId).catch(() => {}));
+    return login.auth === 'in' && status ? { ...login, accountHash: status.accountHash } : login;
+  }, result => result.auth === 'in' ? null : { kind: result.auth === 'out' ? 'signed_out' : 'unknown' });
 }

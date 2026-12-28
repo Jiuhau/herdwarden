@@ -308,7 +308,8 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
       show: (title, body) => d.show(displayName(), `「${label}」没能送进去：${body}`),
     });
     write({ ...who, kind: 'sent', what, how: result.how, ...extra });
-    const done = result.how === 'woke' || /没核实到|可能已送出/.test(result.detail ?? '');
+    const done = result.delivery === 'received' || result.delivery === 'sending' ||
+      result.how === 'woke' || /没核实到|可能已送出/.test(result.detail ?? '');
     if (done) counts.sent++;
     return done;
   };
@@ -395,6 +396,7 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
     const bucket = bucketOf(usage.used, band);
     if (bucket < 0) { // 压缩后回到线下：下次越线重新提醒
       if (st.detected !== undefined) { st.epoch++; delete st.detected; delete st.handled; }
+      delete st.handledUsed;
       untell(`reminder/${client}/${sessionId}`); delete st.missed;
       return false;
     }
@@ -408,9 +410,19 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
       write({ ...who, kind: 'context', ...numbers, window: usage.window ?? null, hooked: hasHook, hook, idle });
     }
     st.handled ??= {};
-    const said = st.handled[mode()] ?? -1;
+    st.handledUsed ??= {};
+    const channel = mode();
+    const said = st.handled[channel] ?? -1;
     if (bucket <= said) return false;
-    if (hook >= bucket) { st.handled[mode()] = bucket; delete st.missed; untell(`reminder/${client}/${sessionId}`); once(`hook/${st.epoch}/${bucket}`, { kind: 'skip', what: 'context', why: 'hook-already', ...numbers }); return false; }
+    if (said >= 0 && Number.isFinite(st.handledUsed[channel]) && usage.used < st.handledUsed[channel] + band.step) return false;
+    if (hook >= bucket) {
+      st.handled[channel] = bucket;
+      st.handledUsed[channel] = Math.max(st.handledUsed[channel] ?? 0, usage.used);
+      delete st.missed;
+      untell(`reminder/${client}/${sessionId}`);
+      once(`hook/${st.epoch}/${bucket}`, { kind: 'skip', what: 'context', why: 'hook-already', ...numbers });
+      return false;
+    }
     // 用户停下的、掉线或没额度停住的窗口不发：这条话会让它重新干起来（中断的先走续跑，接着干了再提醒）
     if (['stopped', 'quota', 'transport'].includes(event.kind)) { once(`halted/${st.epoch}/${bucket}`, { kind: 'skip', what: 'context', why: event.kind, ...numbers }); return false; }
     if (!d.enabled('auto-continue', client)) { once(`off/context/${st.epoch}/${bucket}`, { kind: 'skip', what: 'context', why: 'switched-off', ...numbers }); return false; }
@@ -448,7 +460,8 @@ async function visit({ d, state, store, counts, write, mode, agent, window, twin
     try { done = await send('context', key, contextText(client, usage, d.bands), { ...numbers, ...(!idle && { busy: urgent ? 'now' : 'queue' }) }, urgent ? 'now' : 'queue'); }
     finally { if (!done) undo(); }
     if (!done) return missed('send-failed') || true;
-    st.handled[mode()] = bucket;
+    st.handled[channel] = bucket;
+    st.handledUsed[channel] = usage.used;
     delete st.missed;
     if (urgent) tell('reminder', `reminder/${client}/${sessionId}`, `上下文到 ${Math.round(usage.used / 10_000)} 万了，已按「立即送」请求提交交接提醒，实际读取时机由客户端决定。`, null);
     else untell(`reminder/${client}/${sessionId}`);
