@@ -53,6 +53,11 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
   fs.writeFileSync(path.join(claudeSessions, 'fixture-old.json'), claudeTitle(local.sessionId, '原窗口'));
   fs.writeFileSync(path.join(agyAnnotations, local.sessionId + '.pbtxt'), 'title: "原窗口"\n');
   const accounts = sandboxRegistry(dir);
+  for (const item of accounts.data.accounts) {
+    if (item.client === 'codex') item.launcher = path.join(bin, 'codex');
+  }
+  fs.writeFileSync(path.join(bin, 'codex'), 'fixture, never executed');
+  fs.writeFileSync(accounts.file, JSON.stringify(accounts.data));
   const kimiHome = accounts.homes[primaryAccount('kimi')];
   fs.mkdirSync(kimiHome, {recursive:true});
   fs.writeFileSync(path.join(kimiHome,'config.toml'),
@@ -387,11 +392,32 @@ test('巡查代写沿用交接入口，按旧窗真实终端和中断核验，�
   assert.ok(fs.existsSync(path.join(f.dir, 'store', '.handoff-links', 'w1%3Ap1.json.review')));
 });
 
+test('交接用账号登记的启动壳，缺失时即使原目录有包装器也停下', t => {
+  const f = fixture(t);
+  const entry = path.join(f.dir, 'AppData', 'Local', 'Herdwarden', 'launchers', 'codex');
+  const item = f.accounts.data.accounts.find(a => a.id === 'main-codex');
+  item.launcher = entry;
+  fs.writeFileSync(f.accounts.file, JSON.stringify(f.accounts.data));
+  const missing = f.run(['--dry-run']);
+  assert.equal(missing.status, 3);
+  assert.ok(missing.stderr.includes(entry), missing.stderr);
+  for (const name of fs.readdirSync(f.bin)) fs.unlinkSync(path.join(f.bin, name));
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  for (const name of ['agy.cmd', 'claude.ps1', 'codex.cmd', 'kimi.cmd'])
+    fs.writeFileSync(path.join(path.dirname(entry), name), 'fixture, never executed');
+  const result = f.run(['--dry-run']);
+  assert.equal(result.status, 0, result.stderr);
+  const { splitArgs } = JSON.parse(result.stdout);
+  assert.ok(splitArgs.includes(`PATH=${path.dirname(entry)}${path.delimiter}${process.env.PATH}`));
+});
+
 test('dry-run keeps the current account with available quota and does not request ranking', (t) => {
   const f = fixture(t);
   const result = f.run(['--dry-run']);
   assert.equal(result.status, 0, result.stderr);
   const p = JSON.parse(result.stdout);
+  assert.ok(p.splitArgs.includes(`PATH=${f.bin}${path.delimiter}${process.env.PATH}`));
+  assert.ok(p.splitArgs.includes('NoDefaultCurrentDirectoryInExePath=1'));
   assert.equal(p.targetKind, 'codex');
   assert.equal(p.account, 'main-codex');
   assert.equal(p.name, '续2·原窗口');

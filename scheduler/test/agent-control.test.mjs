@@ -26,6 +26,20 @@ test('one tool each; defaults background and independent window dispatch uses or
   assert.equal(c.calls[0][2].request_id,'once');
   assert.equal(c.calls[1][2].mode,undefined);
 });
+test('dispatch 声明共同必填项和各模式必填项，缺字段仍按原定义拦截', async () => {
+  const c = fixture();
+  const { required, properties } = c.tools.find(t => t.name === 'dispatch').inputSchema;
+  assert.deepEqual(required, ['request_id', 'category', 'difficulty', 'model']);
+  for (const key of ['name', 'cwd', 'client', 'effort', 'chosen_by', 'reason'])
+    assert.match(properties[key].description, /后台必填/);
+  for (const key of ['project', 'task', 'completion', 'independent'])
+    assert.match(properties[key].description, /独立窗口必填/);
+  await assert.rejects(c.invoke('dispatch', { ...dispatch, cwd: undefined }), /缺少参数 cwd/);
+  await assert.rejects(c.invoke('dispatch', { mode:'window', request_id:'x', independent:true,
+    category:'dev', task:'body', completion:'done', difficulty:'normal', model:'offline' }), /缺少参数 project/);
+  assert.equal(c.calls.length, 0);
+});
+
 test('mode 的说明：两边都有的写默认值，只有一边有的说不用填',()=>{
  const of=Object.fromEntries(fixture().tools.map(t=>[t.name,t.inputSchema.properties.mode.description]));
  for(const name of ['dispatch','options','tasks','say','inbox','result']) assert.match(of[name],/^默认 background/,name);

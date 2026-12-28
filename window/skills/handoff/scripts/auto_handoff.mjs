@@ -52,7 +52,6 @@ import { blankSession } from '../../../bin/blank-session.mjs';
 
 const LEVELS = commonEfforts();
 const LOG = path.join(os.homedir(), '.claude', 'auto-handoff.log');
-const homeCodexBin = path.join(os.homedir(), '.local', 'bin');
 const links = createHandoffLinks();
 
 function arg(name, dflt = null) {
@@ -108,14 +107,6 @@ function currentName(selfPane) {
 function nextName(title) {
   const numbered = title.match(/^续(\d+)·(.+)$/);
   return numbered ? `续${Number(numbered[1]) + 1}·${numbered[2]}` : `续2·${title}`;
-}
-
-function verifyCodexLaunch() {
-  // agent start uses the canonical `codex` command. Require the active Windows
-  // wrappers, which enforce the home route, and place them first on the pane PATH.
-  if (process.platform !== 'win32' || !['codex.cmd', 'codex.ps1'].every((f) => fs.existsSync(path.join(homeCodexBin, f)))) {
-    die(3, '找不到现役 home Codex 启动包装器；未交接，不回退到其他 Codex 入口。');
-  }
 }
 
 // 旧窗还在跑什么。和关窗用同一份进程检查，只是正在跑的这次调用不算。
@@ -453,12 +444,13 @@ if (target.handoff.effortByModel && !reuse) {
 for (const [key, value] of Object.entries(targetEnv)) splitArgs.push('--env', `${key}=${value}`);
 for (const key of Object.keys(cleanEnv())) if (!(key in targetEnv)) splitArgs.push('--env', `${key}=`);
 
-if (target.handoff.shared) {
-  splitArgs.push('--env', `PATH=${homeCodexBin}${path.delimiter}${process.env.PATH || ''}`,
-    '--env', 'NoDefaultCurrentDirectoryInExePath=1');
+if (target.handoff.launchEnv) {
+  try {
+    const env = target.handoff.launchEnv(accountOf(account));
+    for (const [key, value] of Object.entries(env)) splitArgs.push('--env', `${key}=${value}`);
+  } catch (error) { die(3, error.message); }
 }
 const parentAnchor = original.registration?.parent;
-if (target.handoff.shared) verifyCodexLaunch();
 function ownLedgers() {
   if (child) return [];
   const inherited = links.find(original.sessionId).filter(edge => sameWindow(edge.to, original))
