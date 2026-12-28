@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { WINDOW } from '../lib/settings.mjs';
 import { spawn, spawnSync } from 'node:child_process';
-import { bareShellTree, creationMs, idleProcessTree, inspectProcessTree, parentOf, PROCESS_LIST } from './processes.mjs';
+import { bareShellTree, creationMs, idleProcessTree, inspectProcessTree, parentOf, PROCESS_LIST, windowsProcessTree } from './processes.mjs';
 import { ancestorsScript } from '../../scheduler/lib/whoami.mjs';
 
 const SHELL = 1000;
@@ -242,6 +242,9 @@ test('补读拿到的是同一条命令行，中文不乱码', { skip: process.p
   const r = spawnSync('powershell', ['-NoProfile', '-Command', all], { encoding: 'utf8', windowsHide: true, timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
   const found = JSON.parse(r.stdout).find((p) => p.ProcessId === child.pid);
   assert.match(found.CommandLine, /setTimeout.*临时窗口·试读/);
+  const subtree = windowsProcessTree([process.pid]);
+  assert.ok(subtree.some(p => p.ProcessId === child.pid));
+  assert.ok(!subtree.some(p => p.ProcessId === process.ppid));
 });
 
 // Kimi 启动时自己升级，再用同样的命令行起一个自己（真窗口上的进程树脱敏）

@@ -207,7 +207,7 @@ export default {
   // 型号要换成它认的写法（见 agy_model.mjs，要连网查 agy models）。目录留着，开窗后核对型号用同一份。
   async prepare(step, { accountArgs }) {
     const { agyModelMatches, listAgyCatalog, resolveAgyModel } = await import('../../window/skills/handoff/scripts/agy_model.mjs');
-    const catalog = listAgyCatalog(accountArgs), r = resolveAgyModel(step.model, step.effort, { catalog });
+    const catalog = listAgyCatalog(accountArgs, { requested: step.model, effort: step.effort }), r = resolveAgyModel(step.model, step.effort, { catalog });
     return { model: r.model, effort: r.effort, args: [...accountArgs, ...r.args], matches: (observed, now) => agyModelMatches(observed, now, catalog) };
   },
   /** 续窗的启动参数：没指定型号就用默认族，档位不支持就降到它有的最近一档。 */
@@ -264,7 +264,7 @@ export default {
   process: { exe: /^agy\.exe$/i, startedBy: /^cmd\.exe$/i },
 
   naming: {
-    verifyOnly: true, inPane: true, apply: rename,
+    combineHandoff: true, verifyOnly: true, inPane: true, apply: rename,
     read({ sessionId, homes }) {
       // 改名不挑账号；读回要到会话所在的那个号里找，两个号都有就算没核实。
       const files = homes().map((home) => annotation(dataDir(home), sessionId)).filter((file) => fs.existsSync(file));
@@ -290,7 +290,7 @@ export default {
   },
 
   handoff: {
-    // 命名和首句是两轮，首句由 agy-handoff.mjs 投、按对话记录核
+    // 已绑定的新会话把命名并入首句，首句由 agy-handoff.mjs 投、按对话记录核
     transcript: true, resumes: true, refreshesQuota: true,
     // 这次调用自己可能被它挪进后台任务：交接前看一次快照，之后只核有没有新输入
     detaches: true,

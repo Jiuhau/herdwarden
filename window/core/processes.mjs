@@ -258,7 +258,7 @@ export function idleProcessTree(info, processes) {
 // 读不到的仍然留空，照旧按认不出处理。
 export const PROCESS_LIST = `$ErrorActionPreference = "Stop"
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}
-$list = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate)
+$list = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate)
 $blank = @($list | Where-Object { -not $_.CommandLine -and $_.ProcessId -gt 4 })
 if ($blank.Count) {
   try {
@@ -282,9 +282,33 @@ public static string CommandLine(uint pid) {
 }
 $list | ConvertTo-Json -Compress`;
 
-export function windowsProcessTree() {
+// 单窗检查仍从同一次系统快照取全部父子关系。只对目标树补读命令行和序列化，
+// 包含分离的共享服务端。这里只按 PID 多取，启动时间和父链仍由 inspectProcessTree 核。
+export function processQuery(roots) {
+  if (!roots?.length || !roots.every(pid => Number.isSafeInteger(pid) && pid > 0)) return PROCESS_LIST;
+  const scope = `$children = @{}
+foreach ($p in $list) {
+  $parent = [int]$p.ParentProcessId
+  if (!$children.ContainsKey($parent)) { $children[$parent] = [Collections.ArrayList]::new() }
+  [void]$children[$parent].Add([int]$p.ProcessId)
+}
+$seen = @{}
+$queue = [Collections.Queue]::new()
+foreach ($id in @(${roots.join(',')})) { $queue.Enqueue([int]$id) }
+while ($queue.Count) {
+  $id = $queue.Dequeue()
+  if ($seen.ContainsKey($id)) { continue }
+  $seen[$id] = $true
+  foreach ($child in $children[$id]) { $queue.Enqueue($child) }
+}
+$list = @(foreach ($p in $list) { if ($seen.ContainsKey([int]$p.ProcessId)) { $p } })
+`;
+  return PROCESS_LIST.replace('$blank =', () => scope + '$blank =').replace('$list | ConvertTo-Json', 'ConvertTo-Json -InputObject $list');
+}
+
+export function windowsProcessTree(roots) {
   if (process.platform !== 'win32') return null;
-  const r = spawnSync('powershell', ['-NoProfile', '-Command', PROCESS_LIST],
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', processQuery(roots)],
     { encoding: 'utf8', windowsHide: true, timeout: 6000, maxBuffer: 32 * 1024 * 1024 });
   if (r.status !== 0) return null;
   const processes = JSON.parse(r.stdout);

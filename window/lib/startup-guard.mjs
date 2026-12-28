@@ -46,7 +46,8 @@ export const isBlockedStart = (error) => /blocked during startup|agent_blocked|i
 const positive = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 // 上限 8 分钟：派发进程超过 10 分钟会被当成已退出。
 export const startupWaitMs = (env = process.env) => positive(env.HERDWARDEN_STARTUP_WAIT_MS, 8 * 60_000);
-const pollMs = (env = process.env) => positive(env.HERDWARDEN_STARTUP_POLL_MS, 2000);
+const pollMs = (env = process.env) => positive(env.HERDWARDEN_STARTUP_POLL_MS, undefined);
+export const pollDelay = elapsed => elapsed < 5000 ? 250 : elapsed < 15000 ? 500 : 1000;
 
 export function notifyBlocked(herdr, { name, paneId, prompt, waitMs = startupWaitMs() }) {
   const title = `「${name}」停在启动提示`;
@@ -94,6 +95,6 @@ export async function settleStartup({ herdr, paneId, check, ready, blocked = fal
     gone = !prompt && !live.client && /(?:^|\n)PS [A-Z]:\\[^\n>]*>\s*$/i.test(screen.trimEnd()) ? gone + 1 : 0;
     if (gone >= 3) throw Error(`面板 ${paneId} 的客户端已退出（可能在提示上选了退出）`);
     if (now() >= deadline) throw new StartupBlocked(paneId, shown, waitMs);
-    await wait(interval);
+    await wait(interval ?? pollDelay(now() - (deadline - waitMs)));
   }
 }

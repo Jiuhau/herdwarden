@@ -13,7 +13,7 @@ const exportTo = (m, dir) => m.node([path.join(m.repo, 'scripts', 'export.mjs'),
 
 test('公开版带上说明和截图，不带本机记录；链接指向没带的文件就不导出', (t) => {
   const m = packaged(t);
-  m.commit({ 'docs/验证结果.md': (s) => `${s}\n本机记录\n` });
+  m.commit({ 'docs/验证结果.md': '本机记录\n' });
   const out = m.at('公开'), done = exportTo(m, out);
   assert.equal(done.status, 0, done.stdout + done.stderr);
   for (const name of ['README.md', 'README.en.md', 'README.ja.md', 'docs/usage.md', 'docs/development.md', 'docs/设置文件.md', 'docs/images/quota.png']) assert.ok(fs.existsSync(path.join(out, name)), name);

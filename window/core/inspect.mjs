@@ -76,7 +76,7 @@ const settledRoots = roots => roots?.filter(root => {
 export function lastingProcesses(probes, { list, pause = block }) {
   const round = which => {
     let snapshot, taken = false;
-    const shared = () => { if (!taken) { snapshot = list(); taken = true; } return snapshot; };
+    const shared = roots => { if (!taken) { snapshot = probes.length === 1 && roots ? list(roots) : list(); taken = true; } return snapshot; };
     return which.map(probe => {
       try {
         const found = probe(shared);
@@ -159,7 +159,7 @@ export function windowProcesses(raw, w, { herdr, list, agySince, own, bare }) {
   if (agySince !== undefined && quiet && w.sessionId &&
       !quiet({ cacheDir: agyCacheDir, sessionId: w.sessionId, since: agySince, turnAt: nativeSample(w)?.at })) return null;
   const shared = verifiedSharedCodexProcess({ pane: raw, processInfo: info });
-  const all = list();
+  const all = list([info.shell_pid, ...(shared ? [shared.serverPid, shared.wrapperPid] : [])]);
   if (!all) return null;
   const skip = own ? ownProcesses(all) : undefined;
   if (shared) {

@@ -4,7 +4,10 @@ import { test } from 'node:test';
 import { agyEmptyComposer } from '../../../../src/agents/agy-screen.mjs';
 import { agyHandoffDelivery } from './agy-handoff.mjs';
 import { windowNameCommand } from '../../../bin/window-naming.mjs';
-import { resolveAgyModel } from './agy_model.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { listAgyCatalog, resolveAgyModel } from './agy_model.mjs';
 
 const empty = '────────────────\n>\n────────────────\nGemini 4 Neon（high）';
 const to = { paneId: 'w1:p2', tabId: 'w1:t1', workspaceId: 'w1', terminalId: 'term-agy', client: 'agy', sessionId: 'agy-fixture' };
@@ -77,4 +80,19 @@ test('命名那句补投过一次的续窗照样能投；换了别的话还是�
       terminal_id: to.terminalId, agent: 'agy', agent_session: { kind: 'id', source: 'herdr:antigravity_cli', agent: 'agy', value: to.sessionId }, agent_status: 'idle', interactive_ready: true, focused: false } } }) });
     if (ok) { f.ready(); assert.deepEqual(f.history().messages, []); } else assert.throws(() => f.ready(), /已有后续输入/);
   }
+});
+
+test('目录缓存按账号隔离，过期、缺型号、损坏都重查，失败不使用过期值', t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let calls=0, ms=1000;
+  const read=(id,requested='model')=>listAgyCatalog([id],{requested,cacheDir:()=>dir,now:()=>ms,
+    run:()=>({status:++calls===6 ? 1 : 0,stdout:'model-high'})});
+  read('a');read('a');assert.equal(calls,1);
+  read('b');assert.equal(calls,2);
+  read('a','other');assert.equal(calls,3);
+  ms+=46*60_000;read('a');assert.equal(calls,4);
+  for (const file of fs.readdirSync(dir)) fs.writeFileSync(path.join(dir,file),'{');
+  read('a');assert.equal(calls,5);
+  ms+=46*60_000;assert.throws(()=>read('a'),/读不到模型列表/);
 });

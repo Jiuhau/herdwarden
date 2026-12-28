@@ -130,7 +130,11 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
       record({type:'PLANNER_RESPONSE',status:'DONE'});
     };
     if(recovering) {
-      agyBootstrap('只做启动命名。请运行 node '+${JSON.stringify(scriptArg('bin/window-name.mjs'))}+' --name64 '+Buffer.from('续2·原窗口').toString('base64url')+'。不要读取任务，不要执行其它操作，简短回复命名结果后停下。');
+      const pending=JSON.parse(real.readFileSync(path.join(root,'store','.handoff-links','w1%3Ap1.json.agy-pending'),'utf8'));
+      if(pending.review.combinedNaming) {
+        real.mkdirSync(path.dirname(agyLog),{recursive:true});
+        real.writeFileSync(agyLog,'');
+      } else agyBootstrap('只做启动命名。请运行 node '+${JSON.stringify(scriptArg('bin/window-name.mjs'))}+' --name64 '+Buffer.from('续2·原窗口').toString('base64url')+'。不要读取任务，不要执行其它操作，简短回复命名结果后停下。');
       real.writeFileSync(path.join(root,'test-audit.log'),'['+new Date().toISOString()+'] 失败 续2·原窗口：herdr agent prompt 失败：{"error":{"code":"timeout"}}\\n');
       if(process.env.FAKE_OTHER_INPUT) recordInput('unrelated user input');
       if(process.env.FAKE_ALREADY_RECEIVED) recordInput(JSON.parse(real.readFileSync(path.join(root,'store','.handoff-links','w1%3Ap1.json.agy-pending'),'utf8')).text);
@@ -202,7 +206,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
       if (part === 'pane' && ['get','current'].includes(op)) {
         if (id === successor.paneId && !newCreated) return {status:1,stderr:'{"error":{"code":"pane_not_found"}}'};
         if ((id === local.paneId || op === 'current') && oldClosed) return {status:1,stderr:'{"error":{"code":"pane_not_found"}}'};
-        if (id === successor.paneId) result={ pane:newStarted ? {...round(successor), agent_status:'idle'} : round({...successor, client:null,sessionId:null}) };
+        if (id === successor.paneId) result={ pane:newStarted ? {...round(process.env.FAKE_LAZY_SESSION && !named ? {...successor,sessionId:null} : successor), agent_status:'idle'} : round({...successor, client:null,sessionId:null}) };
         else if (id === parent.paneId) result={ pane:round(parent) };
         else if (id === active.paneId) result={ pane:round(active) };
         else result={ pane:round(local) };
@@ -295,6 +299,7 @@ function fixture(t, { child = false, mainRole = false, activeTask = false, sourc
         if (args[3].startsWith('/title ')&&!process.env.FAKE_BAD_NAME) named=true;
         if (!appliesName && successor.client==='agy') {
           if (args.length!==4) throw Error('agy delivery must not depend on working status');
+          real.mkdirSync(path.dirname(agyLog),{recursive:true});
           recordInput(args[3]);
         }
         if (!appliesName && successor.client==='codex') {
@@ -491,6 +496,10 @@ test('agy native receipt delivers exactly once even if Herdr never observes work
   const result = f.run(['--kind', 'agy'], { FAKE_AGY_UNKNOWN: 'once' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(handoffPrompts(result.history).length, 1);
+  const prompts=result.history.filter(([part,op])=>part==='agent' && op==='prompt');
+  assert.equal(prompts.length,1);
+  assert.match(prompts[0][3],/第一轮并行.*window-name.mjs.*--name64 .*receive w1:p1/);
+  assert.doesNotMatch(prompts[0][3],/双命名已核验/);
   assert.deepEqual(result.history.filter(([part]) => part === 'pool'), [['pool','quota'], ['pool','quota','--fresh']]);
   assert.deepEqual(JSON.parse(fs.readFileSync(reviewFor(f))).to, f.successor);
   assert.ok(result.history.every(([,op])=>op!=='close'));
@@ -525,7 +534,10 @@ test('续投：首句没投成的接着投，已经收到的只发布不重投�
     ['missing', {}, 1], ['already received', { FAKE_ALREADY_RECEIVED: '1' }, 0], ['旧版发起的，首句说法和现在不一样', {}, 1],
   ]) await t.test(caseName, t => {
     const f = fixture(t, { source: 'claude', target: 'agy', mainRole: true });
-    assert.equal(f.run(['--kind', 'agy'], { FAKE_BLOCK: '1' }).status, 1);
+    const legacy = caseName.startsWith('旧版');
+    const blocked = f.run(['--kind', 'agy'], { FAKE_BLOCK: '1', ...(legacy && {FAKE_LAZY_SESSION:'1'}) });
+    assert.equal(blocked.status, 1);
+    assert.equal(blocked.history.some(([,op,,text])=>op==='prompt' && text.startsWith('只做启动命名')),legacy);
     assert.ok(fs.existsSync(linkFor(f) + '.agy-pending'));
     const pendingFile = linkFor(f) + '.agy-pending', old = JSON.parse(fs.readFileSync(pendingFile));
     if (caseName.startsWith('旧版')) {
@@ -536,7 +548,7 @@ test('续投：首句没投成的接着投，已经收到的只发布不重投�
     }
     const preview = f.run([...resumeArgs(f), '--dry-run'], { FAKE_RECOVERY: '1', ...env });
     assert.equal(preview.status, 0, preview.stderr);
-    assert.equal(JSON.parse(preview.stdout).wouldRepairTab, true);
+    assert.equal(JSON.parse(preview.stdout).wouldRepairTab, legacy);
     assert.equal(fs.existsSync(linkFor(f)), false);
     assert.ok(preview.history.every(([part, op]) => !['prompt','rename','close','split'].includes(op)));
     const result = f.run(resumeArgs(f), { FAKE_RECOVERY: '1', ...env });

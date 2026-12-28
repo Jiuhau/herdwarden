@@ -9,18 +9,20 @@ import { isNamingBootstrap, windowNameCommand } from '../../../bin/window-naming
 
 // agy reports its session ID to Herdr, not turn lifecycle. The native input
 // transcript is the receipt; a paint-based status or a successful PTY write isn't.
-function readAgyTranscript(id) {
+function readAgyTranscript(id, fresh) {
   const file = path.join(agyDataDir(sessionHome('agy', id)), 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
-  const stat = fs.statSync(file);
+  const stat = fs.statSync(file, { throwIfNoEntry: !fresh });
+  if (!stat && fresh) return []; // 新会话首次输入前还没有日志，投递后仍须读到完整原文
   if (!stat.isFile() || stat.size > 4 * 1024 * 1024) throw Error('agy 续窗原生记录异常');
   return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 }
 
-function inputs(records, name) {
+function inputs(records, name, combined) {
   const messages = records.filter(row => row.type === 'USER_INPUT').map(row => {
     if (typeof row.content !== 'string' || row.status !== 'DONE') throw Error('agy 原生用户消息尚不可确认');
     return row.content.match(/^<USER_REQUEST>\r?\n([\s\S]*?)\r?\n<\/USER_REQUEST>(?:\r?\n|$)/)?.[1] ?? row.content;
   });
+  if (combined) return messages;
   const boot = messages.shift();
   if (!boot || !isNamingBootstrap(boot) || !boot.includes(windowNameCommand(name) + '。')) {
     throw Error('agy 原生记录与本次启动命名不符');
@@ -30,7 +32,7 @@ function inputs(records, name) {
   return messages;
 }
 
-export function agyHandoffDelivery({ to, name, herdr, check, read = readAgyTranscript,
+export function agyHandoffDelivery({ to, name, herdr, check, combined = false, fresh = false, read = readAgyTranscript,
   wait = sleep, clock = Date.now }) {
   const agent = () => {
     check();
@@ -41,8 +43,8 @@ export function agyHandoffDelivery({ to, name, herdr, check, read = readAgyTrans
   };
   const history = () => {
     agent();
-    const records = read(to.sessionId);
-    return { records, messages: inputs(records, name) };
+    const records = read(to.sessionId, combined && fresh);
+    return { records, messages: inputs(records, name, combined) };
   };
   const ready = ({ allowFocused = false } = {}) => {
     const state = agent();
@@ -52,7 +54,7 @@ export function agyHandoffDelivery({ to, name, herdr, check, read = readAgyTrans
       throw Error('agy 续窗非空闲、已被聚焦或不能确认输入框为空，未提交');
     }
     const { records, messages } = history();
-    if (messages.length !== 0 || records.at(-1)?.type !== 'PLANNER_RESPONSE' || records.at(-1)?.status !== 'DONE') {
+    if (messages.length !== 0 || (combined ? records.length !== 0 : records.at(-1)?.type !== 'PLANNER_RESPONSE' || records.at(-1)?.status !== 'DONE')) {
       throw Error('agy 命名轮未结束或已有后续输入，未提交');
     }
     return state.state_change_seq;
@@ -62,7 +64,7 @@ export function agyHandoffDelivery({ to, name, herdr, check, read = readAgyTrans
     for (;;) {
       try {
         const seq = ready({ allowFocused });
-        await wait(1000);
+        await wait(300);
         if (ready({ allowFocused }) === seq) break;
       } catch (e) {
         if (clock() >= readyBy) throw e;

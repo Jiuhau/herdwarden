@@ -24,7 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { agentOf, cleanEnv, labelOf, unsupported } from '../../../../src/agents/index.mjs';
 import { nativeSessionSettings, handoffSettings } from './session-settings.mjs';
 import { agyHandoffDelivery } from './agy-handoff.mjs';
-import { HANDOFF_ROOT, getHerdrPane, readWindowRegistration, removeWindowRegistration, sameTerminal, sameWindow, writeWindowRegistration } from '../../../bin/window-identity.mjs';
+import { HANDOFF_ROOT, getHerdrPane, paneIdentity, readWindowRegistration, removeWindowRegistration, sameTerminal, sameWindow, writeWindowRegistration } from '../../../bin/window-identity.mjs';
 import { codexNamingPrompt, nameCurrentWindow, nativeReadback, normalizeWindowName, startNamedWindow } from '../../../bin/window-naming.mjs';
 import { captureCursor, sessionLogFor, userTurnText } from '../../../bin/dispatch-native-evidence.mjs';
 import { codexHandoffReceipt, hasExactCodexInput, nativeCodexStartupEvidence, submitSharedCodexHandoff, verifiedCodexComposer, verifiedSharedCodexEndpoint } from '../../../bin/codex-native-handoff.mjs';
@@ -44,7 +44,7 @@ import { account as accountOf, accountEnv, accountHome, agyCacheDir, commonEffor
   sessionHome, sessionOwner } from '../../../bin/agents-registry.mjs';
 import { carryTrust, describeTrust } from '../../../lib/folder-trust.mjs';
 import { scriptArg } from '../../../lib/settings.mjs';
-import { detectStartupPrompt, notifyBlocked, readScreen, settleStartup } from '../../../lib/startup-guard.mjs';
+import { detectStartupPrompt, notifyBlocked, readScreen, pollDelay, settleStartup } from '../../../lib/startup-guard.mjs';
 import { foreignAccount, launchedWith, liveSessionNames } from '../../../lib/resume-checks.mjs';
 import { emptyPrompt, inspectEditor, readComposer, visibleScreen } from '../../../bin/dispatch-readiness.mjs';
 import { promptPane } from '../../../core/program-text.mjs';
@@ -120,15 +120,14 @@ function verifyCodexLaunch() {
 
 // 旧窗还在跑什么。和关窗用同一份进程检查，只是正在跑的这次调用不算。
 // 本进程必须在旧面板的进程树里：不在就是认错了面板，不能当成「没有后台活」。
-function busyChildren(pane) {
+function busyChildren(raw) {
   let all = null;
-  const list = () => {
+  const list = roots => {
     all = null;
-    for (let n = 0; n < 3 && !all; n++) all = windowsProcessTree(); // 机器忙时查一次可能超时
+    for (let n = 0; n < 3 && !all; n++) all = windowsProcessTree(roots); // 机器忙时查一次可能超时
     if (!all) throw Error('旧窗的后台进程查不了（系统进程清单读不出来），过一会儿再交接');
     return all;
   };
-  const raw = herdr('pane', 'get', pane)?.result?.pane;
   // 和关窗用同一套：隔一会儿两遍都在的才算
   const [{ found, failure }] = lastingProcesses([snapshot => windowProcesses(raw, original, { herdr, list: snapshot, own: !proof })], { list });
   if (failure) throw failure;
@@ -380,12 +379,13 @@ if (target.resolve && !resume && !reuse) {
 未交接。`); }
 }
 async function requireSafeOldPane() {
-  if (!sameWindow(original, getHerdrPane(selfPane, { herdr }))) throw Error('旧面板已换会话');
+  const raw = herdr('pane', 'get', selfPane)?.result?.pane;
+  if (!sameTerminal(original, paneIdentity(raw)) || original.tabId !== raw.tab_id) throw Error('旧面板已换会话');
   if (source.handoff.detaches) {
     if (idleChecked!==true) throw Error(idleChecked);
     return;
   }
-  const busy = busyChildren(selfPane);
+  const busy = busyChildren(raw);
   if (busy.length) throw Error('旧窗还有后台进程：' + busy.map(p => `${p.pid} ${p.name}`).join('、'));
 }
 
@@ -407,8 +407,8 @@ const firstInstruction = '这是已授权的自动交接。无需确认接手。
   (stateInstructions[state] || '按交接实际事项判断：有已授权未完事项直接继续；待拍板则第一条回复完整重新汇报背景、选项、推荐和理由、需要用户回答什么；已完成则第一条回复用一两句汇报上一件的结果。') +
   '已交付的不重做，待批准事项仍等用户决定，交接不等于批准。';
 const heads = openings({ name, handoff, from: { paneId: selfPane } });
-const first = heads[0] + used +
-  '先读 handoff-receive 接手入口。双命名已核验，不再改名。' +
+const first = combined => heads[0] + used +
+  (combined ? '按下文并行接手和命名。' : '先读 handoff-receive 接手入口。双命名已核验，不再改名。') +
   firstInstruction +
   (child ? '子窗只按原分发要求回报，不单独重复发换名消息。' : '原窗有台账则按接手入口续管，先核对交接期间的回报原件和监控。') +
   (target.handoff.shared && !standby ? codexLocalFrame(category, cwd, htext) : '');
@@ -425,7 +425,7 @@ const formatPlainTasks = (list) => list.map((t, i) => {
 const taskText = standby || !tasks.length ? ''
   : target.handoff.taskText?.(tasks, formatPlainTasks(tasks), sourceKind === targetKind)
     ?? ` 旧窗口未完成计划 ${tasks.length} 条（请接续完成）：${formatPlainTasks(tasks)}`;
-const firstAll = first + taskText + (target.handoffByTool
+const firstAll = (combined = false) => first(combined) + taskText + (target.handoffByTool
   ? ' 注意：先调用 agent_control.tasks（旧连接用 agent_tasks.tasks） 读取本次交接正文并验证本窗身份，必须在 functions.exec 单独执行 ' +
     'text((await (tools.mcp__agent_control__tasks || tools.mcp__agent_tasks__tasks)({handoff_from:"' + selfPane + '"})).content[0].text) ，完整输出（预算至少 30000 tokens）。' +
     '这一步成功才接手。失败就停止并说明，旧窗会保留。'
@@ -493,7 +493,7 @@ if (flag('dry-run') && !resume) {
   const reuseProblem = !reuse || reuse.sent || restart ? null : occupiedReason(getHerdrPane(reuse.paneId, { herdr }));
   console.log(JSON.stringify({ dryRun: true, oldPane, sourceKind, targetKind, account, name, model, effort, cwd, trust, reuse: reuse?.paneId ?? null, reuseProblem,
     closePane: selfPane, closedBy: 'successor-after-acceptance', splitArgs: splitArgs.map(a => a.startsWith('DISPATCH_TOKEN=') ? 'DISPATCH_TOKEN=[redacted]' : a),
-    naming: 'startNamedWindow', launchArgs, first: firstAll }, null, 1));
+    naming: 'startNamedWindow', launchArgs, first: firstAll() }, null, 1));
   process.exit(0);
 }
 
@@ -587,6 +587,7 @@ try {
   if (!cursor && !flag('dry-run')) throw Error('旧窗口原生记录不明，不能核查交接期间新增输入');
   if (source.handoff.detaches && !flag('dry-run')) verifyOldInput({from,cursor});
   const focused = herdr('pane','get',selfPane).result.pane.focused === true;
+  let combined = Boolean(pending?.review?.combinedNaming);
   let codexNativeStartupPrompt = null;
   let to;
   const onBlocked = prompt => {
@@ -615,9 +616,10 @@ try {
       if (anchor.terminalId !== pane.terminal_id || anchor.paneId === selfPane || anchor.client) throw Error('分屏身份异常');
     } else {
       newPane = reuse.paneId;
-      anchor = getHerdrPane(newPane, { herdr });
+      const raw = herdr('pane', 'get', newPane)?.result?.pane;
+      anchor = paneIdentity(raw);
       if (!sameAnchor(anchor, reuse) || anchor.tabId !== from.tabId || (restart ? anchor.client : anchor.client !== targetKind)) throw Error('续窗身份、工作区或原标签无法核验，未补投');
-      const shownCwd = herdr('pane', 'get', newPane)?.result?.pane?.cwd;
+      const shownCwd = raw?.cwd;
       if (!shownCwd || path.resolve(shownCwd).toLowerCase() !== path.resolve(cwd).toLowerCase()) throw Error(`续窗不在 --cwd 指定的目录：续窗 ${shownCwd}，未补投`);
     }
     splitAnchor = anchor;
@@ -650,6 +652,7 @@ try {
       }
     }
     to = delivered || await startNamedWindow({ name, kind: targetKind, account, anchor, herdr, initialCodexName: true,
+      ...(!reuse && !resume && { onCombinedNaming: () => { combined = true; } }),
       env: profile, ...(target.handoff.readyGraceMs ? { readyGraceMs: target.handoff.readyGraceMs } : {}), onBlocked,
       onCodexNativeReady: prompt => { codexNativeStartupPrompt = prompt; },
       start: reuse && !restart ? null : (nativeArgs, initialPrompt) => {
@@ -661,6 +664,7 @@ try {
         launchUnconfirmed = false;
       } });
   }
+  if (combined && account && foreignAccount(targetKind, to.sessionId, account)) throw Error('续窗会话记在别的账号下，未投递');
   if (opened && to.sessionId) links.updateSplit(original, opened = { ...opened, sessionId: to.sessionId }); // 之后按会话认它
   if (target.handoff.transcript) recoveryTarget = to;
   const check = () => {
@@ -674,16 +678,16 @@ try {
     if (!named.complete) throw Error('续窗双命名回读不一致，原面板不关闭');
     check();
   };
-  const rounds = target.handoff.transcript ? agyHandoffDelivery({ to, name, herdr, check }) : null;
+  const rounds = target.handoff.transcript ? agyHandoffDelivery({ to, name, herdr, check, combined, fresh: !resume }) : null;
   const sentBefore = !resume && reuse?.sent ? reuse : null;
   const review = pending?.review || sentBefore?.review || { from, to, role:original.role, handoff, name, task:original.task, ledgers,
-    startedAt, cursor, focused, bodyHash:digest(htext) };
+    startedAt, cursor, focused, ...(combined && {combinedNaming:true}), bodyHash:digest(htext) };
   if (!sameTerminal(review.from,from) || !sameTerminal(review.to,to) || review.bodyHash!==digest(htext))
     throw Error('交接待办与本次身份或正文不符');
   // 旧版发起的，那一句的说法和现在不一样：校验码对得上就照原来那句投、照原来那句核
   const saidBefore = pending?.text ?? sentBefore?.text;
-  let taskFirst = typeof saidBefore === 'string' && [firstAll, heads[1]].some(head => saidBefore.startsWith(head)) && saidBefore.endsWith(reviewCode(review))
-    ? saidBefore : firstAll + reviewPrompt(review);
+  let taskFirst = typeof saidBefore === 'string' && [firstAll(combined), heads[1]].some(head => saidBefore.startsWith(head)) && saidBefore.endsWith(reviewCode(review))
+    ? saidBefore : firstAll(combined) + reviewPrompt(review);
   let received = Boolean(sentBefore);
   // 面板号是接着别的窗口用的，那个会话留下的登记不算这个续窗的
   const registered = readWindowRegistration(to.paneId);
@@ -731,16 +735,16 @@ try {
     received = messages.length > 0;
     if (agent.focused !== false) throw Error('续窗正被聚焦，未补投');
     const label = herdr('tab', 'get', to.tabId)?.result?.tab?.label;
-    if (nativeReadback(to, profile).title !== name || (label !== name && label !== oldName)) {
+    if ((!combined && nativeReadback(to, profile).title !== name) || (label !== name && label !== oldName)) {
       throw Error('续窗原生名或共享标签已被改动，未补投');
     }
     if (!received) rounds.ready();
     if (flag('dry-run')) {
-      console.log(JSON.stringify({ dryRun: true, from, to, handoff, name, received, wouldRepairTab: label !== name }, null, 2));
+      console.log(JSON.stringify({ dryRun: true, from, to, handoff, name, received, wouldRepairTab: !combined && label !== name }, null, 2));
       process.exit(0);
     }
     submittingTask = true; // a previous invocation might already have delivered
-    await verifyName('existing');
+    if (!combined) await verifyName('existing');
   } else if (rounds) {
     links.savePending({ from, to, handoff, name, review, text: taskFirst, startedAt });
     submittingTask = true; // preserve the named pane for resume on preflight failure
@@ -764,7 +768,11 @@ try {
   }
   submittingTask = true;
   if (!received) {
-    if (rounds) await rounds.submit(taskFirst, touched ? { allowFocused: true } : {});
+    if (rounds) {
+      await settleStartup({ herdr, paneId: newPane, check: () => { check(); return to; }, onBlocked,
+        ready: agent => ['idle', 'done'].includes(agent.agent_status) && agent.interactive_ready === true });
+      await rounds.submit(taskFirst, touched ? { allowFocused: true } : {});
+    }
     else if (codexNativeStartupPrompt) {
       check();
       const composer = (window, options) => verifiedCodexComposer(window, { ...options, allowFocused: touched });
@@ -807,7 +815,7 @@ try {
     while (!codexHandoffReceipt(codexCursor, taskFirst, expected)) {
       if (Date.now() >= deadline) throw Error('未核到续窗 agent_tasks 查询成功并读回交接正文');
       check();
-      await sleep(1000);
+      await sleep(pollDelay(Date.now() - (deadline - 180_000)));
     }
     const actual = nativeSessionSettings(targetKind, to.sessionId, {file:codexCursor.file});
     if ((model && actual.model !== model) || (effort && actual.effort !== effort))
@@ -816,7 +824,8 @@ try {
   }
   if (source.handoff.detaches && !proof) verifyOldInput(review);
   else if (rounds || codexNativeStartupPrompt) await requireSafeOldPane();
-  await verifyName();
+  if (combined) check(); // 续窗首轮执行命名，accept 在移交前和关窗前核对双名
+  else await verifyName();
   links.offer(review);
   clearNotice('handoff/' + selfPane); // 上一次没交成的告知
   clearNotice('startup/' + newPane);
