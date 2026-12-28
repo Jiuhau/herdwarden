@@ -135,10 +135,10 @@
           '<div class="auth-cell">' +
             '<span class="auth-pill ' + authPillClass(agent.auth) + '"><span class="dot"></span>' + esc(agent.auth) + '</span>' +
             (agent.authNote ? '<span class="auth-note" title="' + esc(agent.authNote) + '">' + esc(agent.authNote) + '</span>' : '') +
+            (agent.refreshing ? '<span class="refresh-badge" title="正在刷新…">正在刷新…</span>' : '') +
           '</div>' +
           '<div class="quota-cell">' + renderQuotaBlock(agent.quota) +
-            (agent.refreshing ? '<div class="quota-note" title="正在刷新…">正在刷新…</div>' :
-              agent.quotaNote ? '<div class="quota-note" title="' + esc(agent.quotaNote) + '">' + esc(agent.quotaNote) + '</div>' : '') + '</div>' +
+            (agent.quotaNote ? '<div class="quota-note" title="' + esc(agent.quotaNote) + '">' + esc(agent.quotaNote) + '</div>' : '') + '</div>' +
           (billing ? subscriptionCells(agent, records[agent.account] || {}, loading || !checked.length) : '') +
         '</div>' +
         (isExpanded

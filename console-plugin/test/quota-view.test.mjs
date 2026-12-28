@@ -345,7 +345,7 @@ test('关闭接口时取消排队的刷新', async t => {
   assert.equal(q.timer, null);
 });
 
-test('页面用原小字显示正在刷新并保留百分比', async t => {
+test('刷新中在登录列显示 refresh-badge、进度条列不再出现正在刷新且保留百分比', async t => {
   const { settings } = await panel(t);
   let finish;
   const q = new Quota(settings, { collector: () => new Promise(resolve => { finish = resolve; }) });
@@ -359,10 +359,15 @@ test('页面用原小字显示正在刷新并保留百分比', async t => {
   await nextTurn();
   draw();
   assert.match(view.innerHTML, /剩余 30%/);
-  assert.match(view.innerHTML, /class="quota-note" title="正在刷新…">正在刷新…<\/div>/);
+  assert.match(view.innerHTML, /<div class="auth-cell">[\s\S]*?<span class="refresh-badge" title="正在刷新…">正在刷新…<\/span><\/div>/);
+  const quotaCells = view.innerHTML.match(/<div class="quota-cell">[\s\S]*?<\/div><\/div>/g) || [];
+  assert.ok(quotaCells.length >= 1);
+  assert.doesNotMatch(quotaCells.join(''), /正在刷新…/);
+  assert.doesNotMatch(view.innerHTML, /class="quota-note"[^>]*>正在刷新…/);
   finish();
   await done;
   draw();
+  assert.doesNotMatch(view.innerHTML, /refresh-badge/);
   assert.doesNotMatch(view.innerHTML, /正在刷新…/);
 });
 
@@ -623,12 +628,20 @@ test('没跑登记命令时（quotaSource 为 null）和停用的 DeepSeek 都�
   assert.deepEqual(readAccounts(registry).map((a) => a.id), ['demo-kimi']);
 });
 
-test('quota-note 脱离文档流、带 title 属性且不收缩进度条宽度', () => {
+test('卡片上下内边距对称、refresh-badge 脱离文档流且停动画规则齐备、quota-note 带转义与 title 且不收缩进度条宽度', () => {
   const longNote = '上次 18:10 · 读数已过期（超长错误信息 <"需转义">）';
-  const card = { ...login('kimi', {}), quotaNote: longNote, refreshing: false,
+  const card = { ...login('kimi', {}), authNote: '登录将过期', quotaNote: longNote, refreshing: true,
     quota: { kind: 'cycles', cycles: [{ label: '5 小时', percentValue: 40, percentText: '剩余 40%', resetText: '1 小时后' }] } };
   const html = draw([card], [{}]).html();
+  const authMatch = /<div class="auth-cell">([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(authMatch, '未找到 .auth-cell');
+  const authHtml = authMatch[1];
+  const noteIdx = authHtml.indexOf('class="auth-note"');
+  const refreshIdx = authHtml.indexOf('<span class="refresh-badge" title="正在刷新…">正在刷新…</span>');
+  assert.ok(noteIdx >= 0 && refreshIdx > noteIdx, '有 authNote 时 refresh-badge 应排在其后避免重叠');
   assert.match(html, /class="quota-note" title="上次 18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）">上次 18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）<\/div>/);
+  const quotaPart = html.slice(html.indexOf('<div class="quota-cell">'));
+  assert.doesNotMatch(quotaPart, /正在刷新…/);
 
   const css = readUi('pages.css');
   const rule = (selector) => {
@@ -638,29 +651,52 @@ test('quota-note 脱离文档流、带 title 属性且不收缩进度条宽度',
     return match[1];
   };
   const cardCss = rule('.agent-card');
+  assert.match(cardCss, /align-items:\s*center;/);
   assert.match(cardCss, /min-height:\s*84px;/);
-  assert.match(cardCss, /padding:\s*10px 16px 18px;/);
+  assert.match(cardCss, /padding:\s*14px 16px;/);
+
+  const authCss = rule('.auth-cell');
+  assert.match(authCss, /position:\s*relative;/);
+
+  const badgeCss = rule('.refresh-badge');
+  assert.match(badgeCss, /position:\s*absolute;/);
+  assert.match(badgeCss, /left:\s*2px;/);
+  assert.match(badgeCss, /top:\s*calc\(100%\s*\+\s*4px\);/);
+  assert.match(badgeCss, /display:\s*inline-flex;/);
+  assert.match(badgeCss, /align-items:\s*center;/);
+  assert.match(badgeCss, /gap:\s*5px;/);
+  assert.match(badgeCss, /font-size:\s*11px;/);
+  assert.match(badgeCss, /line-height:\s*14px;/);
+  assert.match(badgeCss, /white-space:\s*nowrap;/);
+  assert.match(badgeCss, /pointer-events:\s*none;/);
+
+  const spinnerCss = rule('.refresh-badge::before');
+  assert.match(spinnerCss, /width:\s*10px;/);
+  assert.match(spinnerCss, /height:\s*10px;/);
+  assert.match(spinnerCss, /animation:\s*refresh-spin\s+/);
+  assert.match(css, /\.paused\s+\.refresh-badge::before[\s\S]*?animation:\s*none;/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.refresh-badge::before\s*\{\s*animation:\s*none;\s*\}/);
 
   const cellCss = rule('.quota-cell');
-  assert.match(cellCss, /position:\s*relative;/);
-  assert.match(cellCss, /align-self:\s*stretch;/);
   assert.match(cellCss, /display:\s*flex;/);
-  assert.match(cellCss, /align-items:\s*center;/);
+  assert.match(cellCss, /flex-direction:\s*column;/);
+  assert.match(cellCss, /justify-content:\s*center;/);
+  assert.match(cellCss, /align-items:\s*stretch;/);
+  assert.match(cellCss, /gap:\s*4px;/);
+  assert.match(cellCss, /min-width:\s*0;/);
+  assert.doesNotMatch(cellCss, /align-self:\s*stretch;/);
 
   const cyclesCss = rule('.quota-cycles');
   assert.match(cyclesCss, /width:\s*100%;/);
 
   const noteCss = rule('.quota-note');
-  assert.match(noteCss, /position:\s*absolute;/);
-  assert.match(noteCss, /left:\s*0;/);
-  assert.match(noteCss, /right:\s*0;/);
-  assert.match(noteCss, /bottom:\s*-15px;/);
+  assert.doesNotMatch(noteCss, /position:\s*absolute;/);
+  assert.doesNotMatch(noteCss, /bottom:/);
   assert.match(noteCss, /font-size:\s*11px;/);
   assert.match(noteCss, /line-height:\s*14px;/);
   assert.match(noteCss, /white-space:\s*nowrap;/);
   assert.match(noteCss, /overflow:\s*hidden;/);
   assert.match(noteCss, /text-overflow:\s*ellipsis;/);
-  assert.doesNotMatch(noteCss, /margin-top:/);
 });
 
 test('额度卡片标签：有 command 时单账号也显示 command；无 command 保持多账号显示 label、单账号为空', () => {
