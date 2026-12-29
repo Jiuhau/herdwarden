@@ -79,13 +79,17 @@ window.createWorkView = function (app) {
     const selected = state.selected === task.id;
     const who = (app.accountCommand && app.accountCommand(task.account)) || task.client;
     const when = since(task);
-    const meta = [highlightText(who, q), task.model ? highlightText(task.model, q) : '', task.effort ? highlightText(task.effort, q) : '', esc(when)].filter(Boolean).join(' · ');
-    const metaTitle = [who, task.model, task.effort, when].filter(Boolean).join(' · ');
+    const chips = window.renderMetaChips({
+      account: who,
+      model: task.model,
+      effort: task.effort,
+      time: when
+    }, { esc: esc, query: q, highlightText: highlightText });
     return '<li class="tree-item' + (selected ? ' selected-branch' : '') + '">' +
       '<div class="child-node task-node' + (selected ? ' selected' : '') + '" data-task="' + esc(task.id) + '" data-key="task-' + esc(task.id) +
         '" tabindex="0" role="button" aria-pressed="' + selected + '" title="' + esc(task.name) + '">' +
         '<div class="node-name">' + highlightText(task.name, q) + '</div>' +
-        '<div class="node-foot">' + pill(task) + '<span class="node-meta" title="' + esc(metaTitle) + '">' + meta + '</span></div>' +
+        '<div class="node-foot">' + pill(task) + chips + '</div>' +
       '</div></li>';
   }
 

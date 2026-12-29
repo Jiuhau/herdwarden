@@ -112,3 +112,29 @@ test('projectHtml renders project windows, waits, recent tells, empty hints, and
   assert.match(full, /最近窗口互发[\s\S]*data-window="w1:p1"[\s\S]*→[\s\S]*已关窗[\s\S]*紧急[\s\S]*待投递[\s\S]*C900/);
   assert.doesNotMatch(full, /<img/);
 });
+
+test('shortModelName and renderMetaChips shorten claude prefix, preserve title, hide workspace in project list, and escape XSS', () => {
+  assert.equal(context.window.shortModelName('claude-opus-5-6'), 'opus-5-6');
+  assert.equal(context.window.shortModelName('claude-haiku-5-5'), 'haiku-5-5');
+  assert.equal(context.window.shortModelName('gpt-6.3-astra'), 'gpt-6.3-astra');
+  assert.equal(context.window.shortModelName('gemini-4-neon'), 'gemini-4-neon');
+  assert.equal(context.window.shortModelName('claude-'), 'claude-');
+
+  const chips = context.window.renderMetaChips({
+    account: 'cc-b', model: 'claude-opus-5-6', effort: 'xhigh', workspace: 'proj-x', note: EVIL,
+  }, { esc });
+  assert.match(chips, /class="meta-chip model" title="claude-opus-5-6">opus-5-6<\/span>/);
+  assert.match(chips, /class="meta-chip effort" title="思考强度：xhigh">xhigh<\/span>/);
+  assert.match(chips, /class="meta-chip project" title="项目：proj-x">proj-x<\/span>/);
+  assert.doesNotMatch(chips, /<img/);
+
+  const detail = context.window.createWindowDetail({
+    esc, formatClock: String, paint: () => {}, badge: esc, asksYou: () => false, kids: () => [], jobs: () => [],
+    meta: (w) => ({ account: w.account, model: w.model, effort: w.effort, workspace: w.workspace }),
+  });
+  const wsHtml = detail.projectHtml('proj-x', [
+    { id: 'w1:p1', name: '甲窗', status: '运行中', account: 'cc-a', model: 'claude-opus-5-6', effort: 'high', workspace: 'proj-x' },
+  ]);
+  assert.match(wsHtml, /class="meta-chip model" title="claude-opus-5-6">opus-5-6<\/span>/);
+  assert.doesNotMatch(wsHtml, /class="meta-chip project"/);
+});

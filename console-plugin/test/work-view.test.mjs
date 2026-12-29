@@ -387,14 +387,20 @@ test('main windows, background tasks, and details show model and thinking effort
   c.state.map.expanded.add('w1:p1');
 
   const html = tree(c);
-  assert.match(html, /主窗 · cc1 · claude-opus-5-5 · high · 临时/);
-  assert.match(html, /独立 · cc1 · claude-haiku-5-5 · 临时/);
-  assert.match(html, /独立 · cc1 · 临时/);
-  assert.doesNotMatch(html, /· ·/);
-  assert.match(html, /子窗 · ag2 · gemini-4-neon · medium/);
-  assert.match(html, /ag2 · gemini-4-neon · high · 已 /);
-  assert.match(html, /cc1 · haiku · /);
+  // 分组内（临时共 3 个窗口）不重复写项目名，也不再显示「主窗」「独立」；型号去掉 claude- 前缀且 title 保留全名
+  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span>/);
+  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-haiku-5-5">haiku-5-5<\/span>/);
+  assert.doesNotMatch(html, /class="meta-chip role">主窗|class="meta-chip role">独立|主窗 ·|独立 ·/);
+  assert.doesNotMatch(html, /class="meta-chip project"/);
+  assert.match(html, /<span class="meta-chip role">子窗<\/span><span class="meta-chip account" title="账号：ag2">ag2<\/span><span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：medium">medium<\/span>/);
+  assert.match(html, /<span class="meta-chip account" title="账号：ag2">ag2<\/span><span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-time">已 /);
+  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="haiku">haiku<\/span>/);
   assert.doesNotMatch(html, /<img|<script/i);
+
+  // 未分组的单个窗口保留项目名显示
+  const soloHtml = c.renderWindow({ id: 'w9:p1', role: 'standalone', hasWorkspace: true, workspace: 'solo-ws', client: 'claude', account: 'base-claude', model: 'claude-opus-5-6', effort: 'xhigh', name: '单窗', status: '空闲', session: 'sx' }, [], '', { grouped: false });
+  assert.match(soloHtml, /<span class="meta-chip project" title="项目：solo-ws">solo-ws<\/span>/);
+  assert.doesNotMatch(soloHtml, /class="node-foot-main"/);
 
   // Cache fallback keeps live model and effort.
   c.normalizeMapPayload({
@@ -406,9 +412,10 @@ test('main windows, background tasks, and details show model and thinking effort
   assert.equal(c.state.map.byId.get('w1:p1').model, 'claude-opus-5-5');
   assert.equal(c.state.map.byId.get('w1:p1').effort, 'high');
 
-  // Window detail header includes model and effort.
+  // Window detail header uses shared meta chips (no 主窗/独立, full model name in title).
   const winDetailHtml = c.detail.html(c.state.map.byId.get('w1:p1'), { turns: [] });
-  assert.match(winDetailHtml, /主窗 · cc1 · claude-opus-5-5 · high · 临时/);
+  assert.match(winDetailHtml, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-chip project" title="项目：临时">临时<\/span>/);
+  assert.doesNotMatch(winDetailHtml, /主窗 ·|独立 ·/);
 
   // Task detail ("更多" panel) and redo prompt include effort alongside model.
   elements['mapInspector'] = { innerHTML: '', querySelectorAll: () => [], classList: { toggle() {} }, style: {} };

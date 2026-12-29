@@ -5,13 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
+  DEFAULT_TIMEOUT_MS,
   FAILURE_RETRY_MS,
   createProviderStatusMonitor,
   parseGcpIncidents,
   parseStatuspage,
   resolveStatusSources,
+  safeProxyUrl,
   safeStatusUrl,
 } from '../lib/provider-status.mjs';
+import { resolveConfig } from '../../src/config.mjs';
 
 test('parseStatuspage：绿/黄/红/未知解析正确', () => {
   assert.deepEqual(parseStatuspage({ status: { indicator: 'none', description: 'All Systems Operational' } }), {
@@ -160,4 +163,57 @@ test('createProviderStatusMonitor：通过本地 mock HTTP 实测 fetch 与超�
   const result = await monitor.refresh(['fast', 'slow']);
   assert.equal(result.find((x) => x.tool === 'fast').level, 'outage');
   assert.equal(result.find((x) => x.tool === 'slow').level, 'unknown');
+});
+
+test('providerStatus proxy：校验代理地址、走代理读取且非法代理不回退直连', async (t) => {
+  assert.ok(DEFAULT_TIMEOUT_MS >= 8000);
+  assert.equal(safeProxyUrl(null), null);
+  assert.equal(safeProxyUrl(''), null);
+  assert.equal(safeProxyUrl('http://127.0.0.1:7890'), 'http://127.0.0.1:7890/');
+  assert.equal(safeProxyUrl('socks5://127.0.0.1:1080'), false);
+  assert.equal(safeProxyUrl('not-a-url'), false);
+
+  assert.equal(resolveConfig({ providerStatus: { proxy: '' } }, os.tmpdir()).providerStatus.proxy, null);
+  assert.equal(resolveConfig({ providerStatus: { proxy: 'http://127.0.0.1:8888' } }, os.tmpdir()).providerStatus.proxy, 'http://127.0.0.1:8888/');
+  assert.throws(() => resolveConfig({ providerStatus: { proxy: 'ftp://127.0.0.1:21' } }, os.tmpdir()), /代理地址/);
+
+  let proxyHits = 0;
+  const proxyServer = http.createServer((req, res) => {
+    proxyHits++;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ status: { indicator: 'minor', description: 'Via proxy' } }));
+  });
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => proxyServer.close());
+  const { port } = proxyServer.address();
+
+  const monitor = createProviderStatusMonitor({
+    config: {
+      enabled: true,
+      ttlSeconds: 60,
+      timeoutMs: 2000,
+      proxy: `http://127.0.0.1:${port}`,
+      sources: {
+        proxied: { url: 'http://127.0.0.1:9/status.json', pageUrl: 'https://status.example.com/', label: 'Proxied' },
+      },
+    },
+  });
+  const ok = await monitor.refresh(['proxied']);
+  assert.equal(proxyHits, 1);
+  assert.equal(ok[0].level, 'degraded');
+  assert.equal(ok[0].description, 'Via proxy');
+
+  // 非法代理直接降级为 unknown，绝不静默直连
+  let fetchCalled = false;
+  const badMonitor = createProviderStatusMonitor({
+    config: {
+      enabled: true,
+      proxy: 'bad-proxy',
+      sources: { mock: { url: 'https://mock.example.com/s.json', pageUrl: 'https://mock.example.com/', label: 'Mock' } },
+    },
+    fetchImpl: async () => { fetchCalled = true; return { ok: true, json: async () => ({ status: { indicator: 'none' } }) }; },
+  });
+  const bad = await badMonitor.refresh(['mock']);
+  assert.equal(fetchCalled, false);
+  assert.equal(bad[0].level, 'unknown');
 });

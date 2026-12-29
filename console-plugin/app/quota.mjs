@@ -190,7 +190,7 @@ export function formatForecast(forecast, now = new Date()) {
     ? `约 ${forecast.ratePerHour}%/小时` : '';
   if (forecast.state === 'lasts_until_reset') {
     return {
-      text: '预计可撑到重置',
+      text: '预计够用',
       tone: 'ok',
       title: rate ? `按当前速率预计可撑到重置（${rate}）` : '预计可撑到重置',
     };
@@ -200,7 +200,7 @@ export function formatForecast(forecast, now = new Date()) {
     const tone = forecast.tone === 'danger' ? 'danger' : 'warn';
     if (!exhaustAt || exhaustAt <= now) {
       return {
-        text: '按当前速率即将耗尽',
+        text: '预计即将用完',
         tone: 'danger',
         title: rate ? `按当前速率即将耗尽（${rate}）` : '按当前速率即将耗尽',
       };
@@ -209,7 +209,7 @@ export function formatForecast(forecast, now = new Date()) {
     const left = formatResetRemaining(exhaustAt, now).replace(/^剩 /, '');
     const details = [`剩 ${left}`, rate].filter(Boolean).join('，');
     return {
-      text: `按当前速率约 ${when} 耗尽`,
+      text: `预计 ${when} 用完`,
       tone,
       title: details ? `按当前速率约 ${when} 耗尽（${details}）` : `按当前速率约 ${when} 耗尽`,
     };
