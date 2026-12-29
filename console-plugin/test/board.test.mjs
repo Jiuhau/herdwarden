@@ -99,8 +99,8 @@ test('两个页面同时开着：后存的拿的是旧版本，退回去让他�
   const first = await board.snapshot();
   board.save({ rev: first.rev, board: doc({ other: flow('a') }) });
   assert.throws(() => board.save({ rev: first.rev, board: doc({ other: flow('b') }) }),
-    (e) => e instanceof UserError && /另一个页面刚改过/.test(e.message));
-  assert.throws(() => board.save({ board: doc({}) }), (e) => e instanceof UserError && /什么时候读的/.test(e.message));
+    (e) => e instanceof UserError && /已被其他页面修改/.test(e.message));
+  assert.throws(() => board.save({ board: doc({}) }), (e) => e instanceof UserError && /缺少版本信息/.test(e.message));
   const now = await board.snapshot();
   assert.equal(names(now.global.lanes.other.steps), 'a', '先存的那份还在');
 });

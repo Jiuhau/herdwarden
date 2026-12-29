@@ -98,7 +98,7 @@ export class Server {
   }
 
   dismissNotice(id) {
-    if (!this.fromNotices((notices) => (notices.dismiss(id), true), false)) throw new UserError('没记下来，稍后再点');
+    if (!this.fromNotices((notices) => (notices.dismiss(id), true), false)) throw new UserError('保存失败，请重试');
     return { ok: true };
   }
 
@@ -199,7 +199,7 @@ export class Server {
         const given = Buffer.from(String(request.headers.authorization || '')), wanted = Buffer.from('Bearer ' + this.token);
         // 页面经中控台后端转发过来，带 Origin 的一定是浏览器直接访问
         if (request.headers.origin !== undefined || !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return send(403, { ok: false, error: '拒绝访问' });
-        if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return send(401, { ok: false, error: '令牌不对' });
+        if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return send(401, { ok: false, error: '令牌无效' });
         const url = new URL(request.url, 'http://127.0.0.1');
         const route = url.pathname.slice(1);
         let body = {};
@@ -212,7 +212,7 @@ export class Server {
             chunks.push(chunk);
           }
           try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { body = null; }
-          if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { ok: false, error: '请求读不懂' });
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return send(400, { ok: false, error: '请求格式错误' });
           if (route === 'shutdown') { send(200, { ok: true }); return void setImmediate(() => this.close()); }
         }
         this.lastSeen = Date.now();
@@ -223,7 +223,7 @@ export class Server {
       } catch (error) {
         if (error instanceof UserError) return send(400, { ok: false, error: error.message, code: error.code });
         console.error(new Date().toISOString(), request.method, request.url?.split('?')[0], error?.stack || error);
-        if (!response.headersSent) send(500, { ok: false, error: request.method === 'GET' ? '读取失败' : '没做成' });
+        if (!response.headersSent) send(500, { ok: false, error: request.method === 'GET' ? '读取失败' : '操作失败' });
         return undefined;
       }
     });

@@ -80,32 +80,32 @@ export class Opener {
 
   async open(payload) {
     const text = payload.text;
-    if (typeof text !== 'string' || !text.trim() || Array.from(text).length > 4000) throw new UserError('写一句你想怎么做');
+    if (typeof text !== 'string' || !text.trim() || Array.from(text).length > 4000) throw new UserError('请输入需求描述');
     const accounts = new Map(loadRegistry(this.settings.registry).accounts.map((a) => [a.id, a]));
     const pick = (value) => (typeof value === 'string' ? accounts.get(value) : undefined);
     const account = pick(payload.account), target = pick(payload.schedule);
-    if (payload.schedule !== undefined && payload.schedule !== null && !target?.launcher) throw new UserError('没有这个账号，刷新后再试');
-    if (!account?.launcher) throw new UserError('请选一个能用的 AI');
+    if (payload.schedule !== undefined && payload.schedule !== null && !target?.launcher) throw new UserError('账号不存在，请刷新重试');
+    if (!account?.launcher) throw new UserError('请选择可用账号');
     const prompt = payload.prompt ?? null;
     if (prompt !== null && (typeof prompt !== 'string' || !Object.hasOwn(promptTargets(this.settings), prompt) || target)) {
-      throw new UserError('没有这段提示词，刷新后再试');
+      throw new UserError('提示词不存在，请刷新重试');
     }
-    if (prompt !== null && !promptTargets(this.settings)[prompt][1]) throw new UserError('这段提示词的文件位置还没配置');
+    if (prompt !== null && !promptTargets(this.settings)[prompt][1]) throw new UserError('未配置该提示词文件路径');
     let name, request;
     if (target) [name, request] = [`自定义时间·${accountName(target)}`, scheduleRequest(text, target, slash(sharedFile(this.settings.agents, this.settings.manager, 'bin/agents-registry.mjs')))];
     else if (prompt) [name, request] = [`改提示词·${promptTargets(this.settings)[prompt][0]}`, promptRequest(text, prompt, this.settings)];
     else [name, request] = [windowName(text), requestText(text, this.settings)];
-    if (this.busy) throw new UserError('上一个窗口还在打开，请稍等');
+    if (this.busy) throw new UserError('上一窗口正在打开，请稍候');
     this.busy = true;
     let done;
     try {
       done = await this.run({ account: account.id, name, text: request, cwd: this.settings.workDir });
     } catch {
-      throw new UserError('没等到 Herdr 的结果。先去 Herdr 看看窗口开了没有，再决定要不要重试');
+      throw new UserError('等待 Herdr 超时，请先确认窗口是否已打开再重试');
     } finally { this.busy = false; }
     const pane = done.paneId;
     if (done.error) {
-      throw new UserError((pane ? '窗口开了，但没确认它收到，先去 Herdr 看一眼，别急着重试：' : '窗口没开成：') + field(done.error, 300));
+      throw new UserError((pane ? '窗口已打开但未确认收到指令，请先在 Herdr 查看，避免重复打开：' : '打开窗口失败：') + field(done.error, 300));
     }
     try { await this.focus?.(pane); } catch {} // 它已经在干了，只是没调到前面
     return { ok: true, paneId: pane };

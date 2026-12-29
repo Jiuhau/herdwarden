@@ -45,23 +45,23 @@ export async function readWindowMap(settings, { live = false } = {}) {
     } catch {} // 实时读不到就退回缓存
   }
   const file = await cacheFile(settings);
-  if (!file || !fs.existsSync(file)) return failed('missing', '窗口关系数据尚未生成或暂时无法读取，发布后会自动显示。');
+  if (!file || !fs.existsSync(file)) return failed('missing', '窗口数据尚未生成或暂不可读取，生成后自动显示。');
   let raw, mtime;
   try {
     mtime = fs.statSync(file).mtimeMs / 1000;
     raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-  } catch { return failed('read_error', '暂时无法读取窗口关系数据文件，稍后将自动重试。'); }
+  } catch { return failed('read_error', '无法读取窗口数据文件，稍后自动重试。'); }
   const matched = PAINT_MAP_RE.exec(raw);
   let payload;
-  try { payload = JSON.parse(matched ? matched[1] : raw.trim()); } catch { return failed('invalid', '窗口关系数据正在写入或格式无效，稍后将自动重试。'); }
-  if (!isObject(payload) || !Array.isArray(payload.items)) return failed('invalid', '窗口关系数据结构异常，稍后将自动重试。');
+  try { payload = JSON.parse(matched ? matched[1] : raw.trim()); } catch { return failed('invalid', '窗口数据正在写入或格式无效，稍后自动重试。'); }
+  if (!isObject(payload) || !Array.isArray(payload.items)) return failed('invalid', '窗口数据结构异常，稍后自动重试。');
   return { ok: true, payload, collab, source: 'cache', mtime };
 }
 
 /** 一个窗口最近几句话，直接取自那个 AI 自己的会话文件。 */
 export async function readWindowTalk(client, session) {
   if (!['claude', 'codex', 'agy', 'kimi'].includes(client) || typeof session !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(session)) {
-    throw new UserError('认不出这个窗口的会话');
+    throw new UserError('无法识别窗口会话');
   }
   try {
     const done = await run(process.execPath, ['--no-warnings', script('window-last.mjs'), client, session], { timeout: 15_000 });
@@ -69,7 +69,7 @@ export async function readWindowTalk(client, session) {
     const { turns } = JSON.parse(done.stdout);
     if (turns === undefined) throw new Error('读不到');
     return { ok: true, turns };
-  } catch { throw new UserError('这个窗口的对话现在读不到'); }
+  } catch { throw new UserError('暂无法读取该窗口对话'); }
 }
 
 const tabOf = (value) => {
@@ -80,7 +80,7 @@ const tabOf = (value) => {
 };
 
 export async function focusWindow(settings, paneId) {
-  if (typeof paneId !== 'string' || !PANE_ID_RE.test(paneId.trim())) throw new UserError('无效的面板号');
+  if (typeof paneId !== 'string' || !PANE_ID_RE.test(paneId.trim())) throw new UserError('面板号无效');
   const pane = paneId.trim(), herdr = settings.herdr();
   const call = (args) => run(herdr.bin, [...herdr.prefix, ...args], { timeout: 6000, env: herdr.env });
   let got;

@@ -65,12 +65,12 @@ window.BoardSteps = (function () {
   /** 这一步什么时候往下走，按设置写实际的条件。level 是现在看的难度。 */
   function nextWhen(step, level) {
     const takes = step.ais.filter(function (a) { return a.levels.includes(level); });
-    if (!takes.length) return '不接' + LEVELS.find(function (l) { return l[0] === level; })[1] + '的活，往下';
+    if (!takes.length) return '不接' + LEVELS.find(function (l) { return l[0] === level; })[1] + '，跳过';
     const all = takes.length === 1 ? '' : '都';
     const words = takes.map(function (a) { return a.minWeekly + '|' + a.max; });
-    if (words.some(function (w) { return w !== words[0]; })) return '都用不了就往下';
+    if (words.some(function (w) { return w !== words[0]; })) return '均不可用时跳过';
     const a = takes[0];
-    return all + (a.minWeekly ? '剩不到 ' + a.minWeekly + '% ' : '没额度') + (a.max ? '或满 ' + a.max + ' 个' : '') + '就往下';
+    return all + (a.minWeekly ? '低于 ' + a.minWeekly + '% ' : '无额度') + (a.max ? '或达 ' + a.max + ' 个' : '') + '时跳过';
   }
   /** 一个 AI 设过的条件，没设过是空的。 */
   function limits(a) {
@@ -84,14 +84,14 @@ window.BoardSteps = (function () {
   /** 名字和说明能不能用，能用回空，不能用回一句人话。id 是正在改的那个，新建不传。 */
   function badLane(lanes, name, note, id) {
     const text = plain(name), k = key(name);
-    if (!text) return '名字还没写';
-    if ([...text].length > NAME_MAX) return '名字最多 ' + NAME_MAX + ' 个字';
-    if ([...plain(note)].length > NOTE_MAX) return '说明最多 ' + NOTE_MAX + ' 个字';
+    if (!text) return '请输入名称';
+    if ([...text].length > NAME_MAX) return '名称最多 ' + NAME_MAX + ' 字';
+    if ([...plain(note)].length > NOTE_MAX) return '说明最多 ' + NOTE_MAX + ' 字';
     if (!id && lanes.length >= LANES_MAX) return '最多 ' + LANES_MAX + ' 个标签';
-    if (k !== id && BUILTIN.includes(k)) return '「' + text + '」是内置标签的代号，换个名字';
+    if (k !== id && BUILTIN.includes(k)) return '「' + text + '」为内置代号，请更换名称';
     const hit = lanes.find(function (l) { return l.id !== id && [l.id, l.name].concat(l.was || []).some(function (n) { return key(n) === k; }); });
     if (!hit) return '';
-    return key(hit.name) === k ? '已经有叫「' + hit.name + '」的了' : '「' + hit.name + '」以前用过这个名字，换一个';
+    return key(hit.name) === k ? '已存在同名类别「' + hit.name + '」' : '「' + hit.name + '」曾用过此名称，请更换';
   }
   /** 新建，排在「其余的活」前面。 */
   function addLane(lanes, id, name, note) {

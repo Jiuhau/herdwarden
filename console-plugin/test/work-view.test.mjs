@@ -39,7 +39,7 @@ test('one line per window; what it handed out stays folded until opened', () => 
   c.normalizeMapPayload({ at: Date.now(), items: windows });
   fill(c, [task('a', 'running', { name: '甲的活' }), task('b', 'done', { name: '乙的活' })]);
   let html = tree(c);
-  assert.match(html, /主窗甲/); assert.match(html, /2 个在跑/); assert.match(html, /独立丙/);
+  assert.match(html, /主窗甲/); assert.match(html, /2 个运行中/); assert.match(html, /独立丙/);
   assert.doesNotMatch(html, /甲的活|旧子窗|乙的活/);
   unfold(c);
   html = tree(c);
@@ -61,13 +61,13 @@ test('a closed window only shows up while its work is unfinished or freshly unre
   c.state.map.search = '';
   fill(c, [task('gone', 'running', { name: '还在跑' }), task('gone', 'done', { name: '刚做完', unread: 1, status: ended(1000) }), task('gone', 'done', { name: '早做完了' })]);
   const html = tree(c);
-  assert.match(html, /窗口关了，活还没收尾[\s\S]*data-transfer-from="gone"/); assert.match(html, /还在跑/); assert.match(html, /刚做完/); assert.doesNotMatch(html, /早做完了/);
+  assert.match(html, /所属窗口已关闭[\s\S]*data-transfer-from="gone"/); assert.match(html, /还在跑/); assert.match(html, /刚做完/); assert.doesNotMatch(html, /早做完了/);
   // The cached window file has no sessions: the last live ones keep working, nothing is called closed by mistake.
   c.state.map.liveAt = 1; // read once, not lately
   c.state.map.sessions.clear();
   c.normalizeMapPayload({ at: 1, items: windows.map(({ session, ...w }) => w) });
-  assert.match(tree(c), /暂时对不上窗口的任务/);
-  assert.doesNotMatch(tree(c), /窗口关了/);
+  assert.match(tree(c), /暂未关联窗口的任务/);
+  assert.doesNotMatch(tree(c), /所属窗口已关闭/);
 });
 
 test('search finds a task with its window and opens it', () => {
@@ -85,7 +85,7 @@ test('hundreds of finished tasks fold away; names, results and process stay plai
   unfold(c);
   fill(c, [...Array(300)].map(() => task('a', 'done')));
   assert.equal(tree(c).match(/data-task=/g).length, 5);
-  assert.match(tree(c), /还有 295 个已结束的/);
+  assert.match(tree(c), /展开其余 295 个已结束任务/);
   fill(c, [task('a', 'done', { name: EVIL, model: EVIL, status: { code: 'done', label: EVIL, since: 1 } }), task('gone', 'queued', { name: EVIL, parentName: EVIL, status: { code: 'queued', label: '排队', waitingFor: EVIL, since: 1 } })]);
   const row = c.work.processRows([{ at: 1, kind: 'ai', title: EVIL, text: EVIL + 'x'.repeat(5000), key: EVIL }])[0].html;
   const ask = { id: EVIL, title: EVIL, tool: EVIL, description: EVIL, text: EVIL, questions: [] };
@@ -94,7 +94,7 @@ test('hundreds of finished tasks fold away; names, results and process stay plai
     .map((x) => c.todo.card({ id: EVIL, title: EVIL, text: EVIL, why: EVIL, parentName: EVIL, ...x }));
   for (const html of [tree(c), row, ...cards]) assert.doesNotMatch(html, /<img|<script/i);
   assert.ok(row.length < 5000 && row.includes('展开全部'));
-  assert.match(cards[0], /允许：它马上执行上面这一步/); assert.match(cards[1], /答完它会马上照这个接着做/);
+  assert.match(cards[0], /允许后立即执行且无法撤回/); assert.match(cards[1], /提交后立即继续执行，无法撤回/);
 });
 
 test('scheduler not running: windows stay usable and the start button is there', () => {
@@ -102,7 +102,7 @@ test('scheduler not running: windows stay usable and the start button is there',
   c.normalizeMapPayload({ at: Date.now(), items: windows });
   fill(c, [], { state: 'down', message: '调度程序没启动' });
   assert.match(tree(c), /主窗甲/);
-  assert.match(c.work.banner(), /窗口照常能看[\s\S]*data-start-scheduler/);
+  assert.match(c.work.banner(), /窗口列表可正常查看[\s\S]*data-start-scheduler/);
   c.work.state.info.starting = true;
   assert.match(c.work.banner(), /disabled>正在启动/);
   fill(c, [], { alerts: [{ message: '账本读不到', count: 2, at: 1 }] });
@@ -113,11 +113,11 @@ test('the newest-tasks limit is a grey note at the end of the list, not a warnin
   const { c } = view();
   c.normalizeMapPayload({ at: Date.now(), items: windows });
   fill(c, [task('a', 'done'), task('b', 'done')], { limited: true });
-  const note = /<p class="tier-hint">更早的任务没列出来，这里只有最近 2 个。<\/p>$/;
+  const note = /<p class="tier-hint">仅显示最近 2 个任务。<\/p>$/;
   assert.doesNotMatch(c.work.banner(), /最近/);
   assert.match(tree(c), note);
   c.state.map.search = '哪也搜不到';
-  assert.match(tree(c), /没有符合条件的窗口或任务/);
+  assert.match(tree(c), /无匹配结果/);
   assert.match(tree(c), note);
   c.work.state.info.limited = false;
   assert.doesNotMatch(tree(c), /最近/);
@@ -127,9 +127,9 @@ test('the tier that really applies is shown', () => {
   const { c } = view();
   c.work.state.detail = { tiers: { now: 'restart', step: 'step', restart: 'restart' } };
   c.work.state.tier = 'now';
-  assert.match(c.work.tierPicker(), /做不到「立即」，实际会「停下再续」/);
+  assert.match(c.work.tierPicker(), /不支持「立即」，将按「停下再续」处理/);
   c.work.state.tier = 'step';
-  assert.doesNotMatch(c.work.tierPicker(), /实际会/);
+  assert.doesNotMatch(c.work.tierPicker(), /将按/);
 });
 
 test('process pages join without gaps or repeats', () => {
@@ -202,7 +202,7 @@ test('account view lists only active accounts by registry command and dims conte
   );
   const pillsHtml = c.renderAccountPills(entries);
   assert.match(pillsHtml, /class="role-pill"[^>]*data-account-filter="alt-agy"[\s\S]*><span>ag2<\/span><span class="pill-num">2<\/span>/);
-  assert.match(pillsHtml, /title="ag2：它自己的窗口 0 个，派了它活的 2 个（其中窗口已关的 1 个）"/);
+  assert.match(pillsHtml, /title="ag2：自身窗口 0 个，派给该账号的窗口 2 个（含已关窗口 1 个）"/);
   assert.doesNotMatch(pillsHtml, /cx1|km1/);
 
   // Selecting alt-agy keeps main windows folded by default (even if expanded in normal view), showing only the count button until opened.
@@ -218,8 +218,8 @@ test('account view lists only active accounts by registry command and dims conte
   fireClick({ 'data-account-filter': 'alt-agy' });
   const agdmFolded = tree(c);
   assert.match(agdmFolded, /main-node context-dim[\s\S]*主窗CC1/);
-  assert.match(agdmFolded, /2 个在跑/);
-  assert.doesNotMatch(agdmFolded, /已结束/);
+  assert.match(agdmFolded, /2 个运行中/);
+  assert.doesNotMatch(agdmFolded, /\d+ 个已结束/);
   assert.match(agdmFolded, /游离AG2活/);
   assert.doesNotMatch(agdmFolded, /子窗AG2|派给AG2的活|派给AG2已做完|派给AG2被停|独立AG1|未知Claude窗|派给CCDV的活/);
 
@@ -489,7 +489,7 @@ test('a task merged into another is over, and says where it went', () => {
   assert.deepEqual(Array.from(c.accountEntries(), (e) => e.count), [1]);
   const mine = merged('a');
   fill(c, [into, mine]);
-  assert.match(tree(c), /2 个在跑[\s\S]*1 个已结束/);
+  assert.match(tree(c), /2 个运行中[\s\S]*1 个已结束/);
   elements.mapInspector = { innerHTML: '', querySelectorAll: () => [], classList: { toggle() {} }, style: {} };
   for (const id of ['taskHead', 'taskTop']) elements[id] = { innerHTML: '', querySelectorAll: () => [] };
   elements.taskTabs = { innerHTML: '', querySelectorAll: () => [], style: {} };
@@ -498,10 +498,10 @@ test('a task merged into another is over, and says where it went', () => {
   elements.taskCompose = { style: {} };
   c.work.state.selected = mine.id;
   c.work.renderDetail();
-  assert.match(elements.taskHead.innerHTML, new RegExp(`并进了[\\s\\S]*data-task="${into.id}"[^>]*>接手的活`));
+  assert.match(elements.taskHead.innerHTML, new RegExp(`已并入：[\\s\\S]*data-task="${into.id}"[^>]*>接手的活`));
   fill(c, [mine]);
   c.work.renderDetail();
-  assert.match(elements.taskHead.innerHTML, new RegExp('并进了：任务 ' + into.id.slice(0, 8)));
+  assert.match(elements.taskHead.innerHTML, new RegExp('已并入：任务 ' + into.id.slice(0, 8)));
 });
 
 // The page as the user clicks it: the buttons, the cards under them, the number in the sidebar.
@@ -692,16 +692,16 @@ test('stray groups and detail drawer show "知道了" ack buttons under the righ
   // 全部已结束且有 review：文案为「知道了」，说明含新提示
   fill(c, [task('gone', 'done', { name: '已完待看', unread: 1, status: endedFresh() })]);
   let html = tree(c);
-  assert.match(html, /还没跑完的可以交给别的窗口接着收，已经结束的看过后点「知道了」就能收掉。/);
+  assert.match(html, /未完成的任务可移交其他窗口；已结束的可直接收掉。/);
   assert.match(html, /data-ack-from="gone"[^>]*>知道了<\/button>/);
 
-  // 混合组（有 running 又有已结束未读）：文案为「已结束的知道了」
+  // 混合组（有 running 又有已结束未读）：文案为「收掉已结束」
   fill(c, [
     task('gone', 'running', { name: '还在跑' }),
     task('gone', 'done', { name: '已完待看', unread: 1, status: endedFresh() }),
   ]);
   html = tree(c);
-  assert.match(html, /data-ack-from="gone"[^>]*>已结束的知道了<\/button>/);
+  assert.match(html, /data-ack-from="gone"[^>]*>收掉已结束<\/button>/);
 
   // 全在跑：不显示 ack 按钮
   fill(c, [task('gone', 'running', { name: '还在跑' })]);
@@ -757,5 +757,5 @@ test('stray groups and detail drawer show "知道了" ack buttons under the righ
   fireClick({ 'data-ack-from': 'gone' });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(JSON.parse(JSON.stringify(posts[1])), ['/api/tasks/ack', { from: 'gone' }]);
-  assert.match(toasts[1], /已收掉 1 条未读提醒/);
+  assert.match(toasts[1], /已收掉 1 条提醒/);
 });

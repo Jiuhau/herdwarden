@@ -24,7 +24,7 @@ export function manifest({ version, name = 'Herdwarden', port = PORT }) {
     static: 'console-plugin/ui',
     pages: PAGES,
     provides: {
-      addAgent: { page: 'status', hint: '点开始后会打开一个 Herdr 窗口，它在里面一直做到完。要你登录时，它会在那里告诉你。' },
+      addAgent: { page: 'status', hint: '将在新窗口执行，如需登录也在该窗口操作。' },
       openTask: { page: 'map' },
       signIn: {},
     },

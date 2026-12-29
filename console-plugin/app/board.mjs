@@ -33,10 +33,10 @@ export class Board {
 
   /** 存一份。rev 对不上说明另一个页面先存过，不悄悄盖掉。 */
   save({ rev, board }) {
-    if (typeof rev !== 'string') throw new UserError('没带上这份看板是什么时候读的，刷新一下再改');
-    if (rev !== this.stamp()) throw new UserError('另一个页面刚改过看板，已经重新读了一份，请再改一次');
+    if (typeof rev !== 'string') throw new UserError('缺少版本信息，请刷新后重试');
+    if (rev !== this.stamp()) throw new UserError('看板已被其他页面修改，已重新加载，请重试');
     const checked = this.lib.parseBoard({ version: this.lib.BOARD_VERSION, ...(isObject(board) ? board : {}) });
-    if (checked.broken) throw new UserError('这份设置存不了：' + (checked.problems[0] ?? '内容不对'));
+    if (checked.broken) throw new UserError('无法保存：' + (checked.problems[0] ?? '内容不对'));
     // 用 toJson 写：没排过的不写进文件，免得把「没写」存成「写明空的」
     const text = JSON.stringify(this.lib.toJson(checked.board), null, 2);
     fs.mkdirSync(path.dirname(this.file), { recursive: true });

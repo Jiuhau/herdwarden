@@ -193,7 +193,7 @@ test('接管开窗正在建面板时点放回后台：等面板建好，回答�
   await settle();
   assert.ok(!log.includes('takeover-release'), '面板建到一半不能放回：' + log.join(' → '));
   holds['tab create'].open();
-  assert.match(await released, /窗口还开着/);
+  assert.match(await released, /请先关闭窗口再放回后台/);
   await tasks.opening;
   assert.ok(!log.includes('takeover-release'));
   assert.ok(log.includes('agent start'));
@@ -422,15 +422,15 @@ test('签收守卫：原窗口还在、读不到 live 清单、单任务未结�
   };
   // 读不到 live 清单
   tasks.windows = async () => ({ ok: true, source: 'cache', payload: { items: [] } });
-  await assert.rejects(tasks.ack({ task: TASK }), /读不到窗口清单/);
-  await assert.rejects(tasks.ack({ from: 'gone' }), /读不到窗口清单/);
+  await assert.rejects(tasks.ack({ task: TASK }), /无法读取窗口列表/);
+  await assert.rejects(tasks.ack({ from: 'gone' }), /无法读取窗口列表/);
   tasks.windows = async () => null;
-  await assert.rejects(tasks.ack({ from: 'gone' }), /读不到窗口清单/);
+  await assert.rejects(tasks.ack({ from: 'gone' }), /无法读取窗口列表/);
 
   // 原窗口仍在
   tasks.windows = async () => ({ ok: true, source: 'live', payload: { items: [{ id: 'w1:p1', session: 'live-parent' }] } });
-  await assert.rejects(tasks.ack({ task: TASK }), /原窗口还开着/);
-  await assert.rejects(tasks.ack({ from: 'live-parent' }), /原窗口还开着/);
+  await assert.rejects(tasks.ack({ task: TASK }), /原窗口仍打开/);
+  await assert.rejects(tasks.ack({ from: 'live-parent' }), /原窗口仍打开/);
 
   // 单任务未结束（running/queued/permission/taken-over）
   for (const code of ['running', 'queued', 'permission', 'taken-over']) {
@@ -439,7 +439,7 @@ test('签收守卫：原窗口还在、读不到 live 清单、单任务未结�
       if (op === 'ack') ackCalled = true;
       return {};
     };
-    await assert.rejects(tasks.ack({ task: TASK }), /还没结束/);
+    await assert.rejects(tasks.ack({ task: TASK }), /任务未结束/);
   }
   assert.equal(ackCalled, false);
 });

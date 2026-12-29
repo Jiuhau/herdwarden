@@ -614,7 +614,7 @@ test('Pi 没有剩余数不亮铃铛、不进待处理、不参与所有账号�
   assert.deepEqual(pendingAccounts({ 'home-pi': piRow('in'), 'demo-kimi': kimiEmpty }, registry).map((x) => x.kind), ['quota']);
   // Pi 未登录：照别家口径提醒
   assert.deepEqual(pendingAccounts({ 'home-pi': piRow('out') }, registry).map((x) => [x.id, x.kind, x.title]), [
-    ['login:home-pi', 'login', 'Pi · pi 没登录'],
+    ['login:home-pi', 'login', 'Pi · pi 未登录'],
   ]);
 });
 

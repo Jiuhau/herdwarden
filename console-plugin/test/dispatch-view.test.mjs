@@ -36,14 +36,14 @@ test('with custom hours only that switch is on', () => {
 test('rules and prompts stay readable without the scheduler, and nothing is put on the page as markup', () => {
   const html = view().html(data({ error: '调度程序没启动', accounts: [account({ vendor: EVIL, blocked: EVIL, available: false })], prompts: [{ title: EVIL, when: EVIL, path: EVIL, text: EVIL, error: '' }],
     recent: [{ id: EVIL, at: 1, name: EVIL, account: EVIL, model: EVIL, byUser: true, quote: EVIL, reason: EVIL, statusText: EVIL }], refusals: [{ client: EVIL, model: EVIL, category: EVIL, dispatched: 1, refused: 1, partial: 0 }] }));
-  assert.match(html, /照常能看[\s\S]*程序把关[\s\S]*剩不到 10%/);
+  assert.match(html, /照常能看[\s\S]*程序把关[\s\S]*不足 10%/);
   assert.doesNotMatch(html, /<img|<script/i);
 });
 
 test('refusals are shown against everything that was sent, per model', () => {
   const r = (x) => ({ client: 'claude', model: 'opus', category: 'dev', dispatched: 0, refused: 0, partial: 0, inWindow: 0, ...x });
   const html = view().html(data({ refusals: [r({ dispatched: 33 }), r({ category: 'reverse', dispatched: 17, refused: 1, partial: 1 }), r({ category: 'window', inWindow: 3 }), r({ client: 'codex', model: 'luna', dispatched: 3 })] }));
-  assert.match(html, /一共安排 <strong>53<\/strong> 次，拒绝 <strong>2<\/strong> 次：1 次整个不做，1 次做了一部分。另外，你直接聊的窗口里有 3 次/);
+  assert.match(html, /共安排 <strong>53<\/strong> 次，拒绝 <strong>2<\/strong> 次（整项 1 次，部分 1 次）。另含窗口直接对话 3 次/);
   assert.match(html, /opus<\/span><span>50 次<\/span><span class="bad">2 次[\s\S]*4%[\s\S]*3 次/);
   assert.match(html, /luna<\/span><span>3 次<\/span><span class="muted">0 次[\s\S]*0%/);
 });
@@ -56,11 +56,11 @@ test('work not done: merged levels divide the counts again, and pending stays ou
   const html = board(ok([stat({ dispatched: 4, judged: 2, pending: 2, ability: 2, abilityInferred: 1, firstPass: 0, failed: 2, rate: 100, smallSample: true }),
     stat({ category: 'ui', dispatched: 8, judged: 8, firstPass: 8, rate: 0, unclearTask: 2 })]));
   assert.match(html, /2 次 · 20%/); // 2 / 10, not the average of 100 and 0
-  assert.match(html, /12 次<small class="muted">2 次还没结论/);
-  assert.match(html, /其中 1 次是旧记录推断/);
+  assert.match(html, /12 次<small class="muted">2 次待结论/);
+  assert.match(html, /含 1 次推断/);
   assert.match(html, /建议加档：没有/);
-  assert.doesNotMatch(html, /次数还少/); // merged it is 10
-  assert.match(board(ok([stat({ dispatched: 2, judged: 2, rate: 0, smallSample: true })])), /<small class="muted">次数还少/);
+  assert.doesNotMatch(html, /次数较少/); // merged it is 10
+  assert.match(board(ok([stat({ dispatched: 2, judged: 2, rate: 0, smallSample: true })])), /<small class="muted">次数较少/);
 });
 
 test('work not done: an opened row shows the kinds and each case, escaped', () => {
@@ -79,13 +79,13 @@ test('work not done: raise-effort rows are listed on top', () => {
 });
 
 test('work not done: no data, an older scheduler and a failing one only change this part', () => {
-  assert.match(board(ok([])), /还没有数据/);
-  assert.match(board({ state: 'old', error: 'x', stats: [], items: [] }), /调度程序重启后才有数据/);
-  assert.match(board(undefined), /调度程序重启后才有数据/);
-  assert.match(board({ state: 'error', error: EVIL, stats: [], items: [] }), /这部分现在读不到/);
+  assert.match(board(ok([])), /暂无数据/);
+  assert.match(board({ state: 'old', error: 'x', stats: [], items: [] }), /重启调度程序后生成数据/);
+  assert.match(board(undefined), /重启调度程序后生成数据/);
+  assert.match(board({ state: 'error', error: EVIL, stats: [], items: [] }), /读取失败：/);
   assert.doesNotMatch(board({ state: 'error', error: EVIL, stats: [], items: [] }), /<img|<script/i);
-  assert.match(board({ state: 'error', error: 'x', stats: [], items: [] }, { error: '调度程序没启动' }), /现在读不到/);
-  assert.match(view().html(data({ outcomes: { state: 'old' } })), /谁拒绝过什么[\s\S]*模型任务未完成统计/);
+  assert.match(board({ state: 'error', error: 'x', stats: [], items: [] }, { error: '调度程序没启动' }), /暂不可读取/);
+  assert.match(view().html(data({ outcomes: { state: 'old' } })), /拒绝记录[\s\S]*模型任务未完成统计/);
 });
 
 const nowCell = (x) => /class="now">(.*?)<\/div>/.exec(view().html(data({ accounts: [account(x)] })))[1];
@@ -103,9 +103,9 @@ test('the list\'s marks and words are shown as given', () => {
 
 test('the rules on the page are the current ones', () => {
   const html = view().html(data({ skipOverride: SKIP_PLAIN }));
-  assert.match(html, /两小时内就重置的照派/);
+  assert.match(html, /两小时内重置的照派/);
   assert.match(html, /摘你说过的一句话就能放行/);
-  assert.match(html, /读数太旧的不因此拦下.*上一次读到多少/);
+  assert.match(html, /额度未知或过期不拦截，排序靠后并标注原因及上次读数/);
   assert.doesNotMatch(html, /5 小时不到|undefined/);
 });
 
@@ -118,14 +118,14 @@ test('the top bar counts the accounts the list would pick by itself', async () =
   const page = context.window.createDispatchView({ esc: String, formatClock: String, renderAgentIcon: () => '', isActive: () => true,
     topbar: { set: (spec) => seen.push(spec.pill.text) }, apiGet: async () => d });
   await page.load();
-  assert.equal(seen.at(-1), '1 个号可以直接派');
+  assert.equal(seen.at(-1), '1 个账号可自动派活');
 });
 
 test('difficulty rules and model grades are laid out as the interface gives them', () => {
   const rules = { levels: [{ name: '普通', what: EVIL, allowed: ['日常档型号，medium 以上'] }], notes: ['放宽一条'], refused: '会退回', override: '点名原话' };
   const html = view().html(data({ skipOverride: '低额度的怎么放行', difficulty: rules, accounts: [account({ models: [{ model: 'opus', efforts: [], grade: '攻坚' }, { model: 'bare', efforts: [] }] })] }));
-  assert.match(html, /难度、AI、模型、档位、理由缺一样就退回/);
-  assert.match(html, /难度和型号<\/strong>[\s\S]*普通[\s\S]*能用日常档型号，medium 以上。其余退回[\s\S]*放宽一条[\s\S]*被退回时：会退回。[\s\S]*点名原话/);
+  assert.match(html, /难度、AI、模型、档位、理由缺一退回/);
+  assert.match(html, /难度和型号<\/strong>[\s\S]*普通[\s\S]*能用日常档型号，medium 以上。其余退回[\s\S]*放宽一条[\s\S]*退回提示：会退回。[\s\S]*点名原话/);
   assert.match(html, /<li>低额度的怎么放行<\/li>/);
   assert.doesNotMatch(html, /给 AI 的原话|allow_skip/);
   assert.match(html, /<div class="muted">opus·攻坚<\/div>/);
@@ -155,11 +155,11 @@ test('work not done: the table can be split by difficulty, together is the defau
   const o = { ...ok([stat({ dispatched: 10, judged: 10, ability: 3, rate: 30, rounds: 0, raiseEffort: true })]), byDifficulty: rows };
   const part = () => v.html(data({ outcomes: o })).split('模型任务未完成统计')[1];
   assert.match(part(), /data-outcome-view="all" aria-pressed="true">合计<\/button><button[^>]*data-outcome-view="difficulty" aria-pressed="false">按难度/);
-  assert.doesNotMatch(part(), /难度：|12 月 25 日/);
+  assert.doesNotMatch(part(), /难度：|2026-12-25/);
   assert.match(part(), /10 次/);
   v.open('outcome-by-difficulty');
   assert.deepEqual([...part().matchAll(/class="difficulty">难度：([^<]+)<\/span><\/span><span data-label="派了">(\d+)/g)].map((m) => m[1] + m[2]), ['难1', '普通3', '简单2', '没填4']);
-  assert.match(part(), /12 月 25 日起派活才必须填的[^<]*没填/);
+  assert.match(part(), /2026-12-25 起必填难度[^<]*没填/);
   assert.match(part(), /建议加档<\/strong>/); // the box keeps counting all difficulties together
   assert.doesNotMatch(part(), /class="warn">建议加档/); // and no split row claims it
   v.open('outcome-codex/sol/medium/hard');

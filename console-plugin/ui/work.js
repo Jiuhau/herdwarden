@@ -8,7 +8,7 @@ window.createWorkView = function (app) {
 
   const TIERS = [['now', '立即'], ['step', '当前步骤后'], ['restart', '停下再续']];
   const TIER_TEXT = { now: '立即', step: '当前步骤后', restart: '停下再续', turn: '新一轮' };
-  const TIER_HINT = { now: '它马上就看到，正在做的这步会被打断。', step: '它做完手上这一步就看到，不打断。', restart: '先停下现在这轮，再带着你的话接着做。' };
+  const TIER_HINT = { now: '立即送达，会打断当前步骤。', step: '当前步骤完成后送达，不打断。', restart: '停止当前轮次，携带新消息续跑。' };
   const CATEGORIES = { dev: '开发', docs: '文档', reverse: '逆向', ui: '界面', memory: '内存', emulator: '模拟器', general: '一般' };
   const KINDS = { running: 'running', permission: 'attention', queued: 'transition', continued: 'transition', 'taken-over': 'transition', unverified: 'danger', unclear: 'attention',
     refused: 'danger', quota: 'danger', crashed: 'danger', failed: 'danger' };
@@ -43,10 +43,10 @@ window.createWorkView = function (app) {
   function pill(task) {
     const s = task.status;
     const kind = KINDS[s.code] || (bucket(task) === 'review' ? 'review' : 'idle');
-    const note = s.quiet ? ' · ' + (s.note || '很久没动静') : s.code === 'queued' && s.waitingFor ? ' · 等「' + s.waitingFor + '」' : '';
+    const note = s.quiet ? ' · ' + (s.note || '长时间无响应') : s.code === 'queued' && s.waitingFor ? ' · 等「' + s.waitingFor + '」' : '';
     const title = s.code === 'queued' && s.held ? ' title="' + esc(s.held) + '"' : '';
     return '<span class="status-pill ' + kind + '"' + title + '><span class="dot' + (s.code === 'running' && !s.quiet && !s.background ? ' pulse' : '') + '"></span><span class="pill-text">' +
-      esc(s.label + (s.code === 'done' && task.unread ? '，等验收' : '') + note + (task.handoffs ? ' · 续接 ' + task.handoffs + ' 次' : '')) + '</span></span>';
+      esc(s.label + (s.code === 'done' && task.unread ? '，待验收' : '') + note + (task.handoffs ? ' · 续接 ' + task.handoffs + ' 次' : '')) + '</span></span>';
   }
 
   function since(task) {
@@ -107,7 +107,7 @@ window.createWorkView = function (app) {
     const limit = state.more.has(group) ? Infinity : q ? 50 : ENDED_SHOWN;
     const hidden = Math.max(0, ended.length - limit);
     return active.concat(ended.slice(0, limit)).map(function (t) { return row(t, q); }).join('') +
-      (hidden ? '<li class="tree-item"><button type="button" class="more-btn" data-more="' + esc(group) + '" data-key="more-' + esc(group) + '">还有 ' + hidden + ' 个已结束的，点开看</button></li>' : '');
+      (hidden ? '<li class="tree-item"><button type="button" class="more-btn" data-more="' + esc(group) + '" data-key="more-' + esc(group) + '">展开其余 ' + hidden + ' 个已结束任务</button></li>' : '');
   }
 
   // Work whose window was closed. Finished work nobody will collect is only found by searching, so it does not pile up here.
@@ -125,20 +125,20 @@ window.createWorkView = function (app) {
     const groups = strayGroups(sessions, q, accountFilter).map(function (group) {
       const parent = group.parent, list = group.list, shown = visible(group.open, q, accountFilter);
       const html = rows(group.open, q, parent, accountFilter);
-      const name = list.map(function (t) { return t.parentName; }).find(Boolean) || '没留下名字的窗口';
+      const name = list.map(function (t) { return t.parentName; }).find(Boolean) || '未命名窗口';
       const hasReview = shown.some(function (t) { return bucket(t) === 'review'; });
       const allEnded = shown.every(isEnded);
       const ackBtn = live && hasReview
         ? '<button type="button" class="btn btn-sm btn-secondary" data-ack-from="' + esc(parent) + '" data-key="ack-from-' + esc(parent) + '"' +
-          (state.busy ? ' disabled' : '') + '>' + (state.busy === 'ack-from:' + parent ? '请稍等…' : allEnded ? '知道了' : '已结束的知道了') + '</button>'
+          (state.busy ? ' disabled' : '') + '>' + (state.busy === 'ack-from:' + parent ? '处理中…' : allEnded ? '知道了' : '收掉已结束') + '</button>'
         : '';
       return '<article class="cluster"><div class="main-node gone"><div class="node-name">' + highlightText(name, q) + '</div>' +
-        (live ? '<div class="node-foot"><button type="button" class="btn btn-sm btn-secondary" data-transfer-from="' + esc(parent) + '" data-key="from-' + esc(parent) + '">交给别的窗口</button>' + ackBtn + '</div>' : '') +
+        (live ? '<div class="node-foot"><button type="button" class="btn btn-sm btn-secondary" data-transfer-from="' + esc(parent) + '" data-key="from-' + esc(parent) + '">移交窗口</button>' + ackBtn + '</div>' : '') +
         '</div><div class="children-branch"><ul class="tree-list">' + html + '</ul></div></article>';
     });
     if (!groups.length) return '';
-    return '<section class="map-section strays"><h2 class="section-title">' + (live ? '窗口关了，活还没收尾' : '暂时对不上窗口的任务') + '</h2>' +
-      hint(live ? '派它们的窗口已经关了。还没跑完的可以交给别的窗口接着收，已经结束的看过后点「知道了」就能收掉。' : '现在读不到窗口，读到后会自动归位。') +
+    return '<section class="map-section strays"><h2 class="section-title">' + (live ? '所属窗口已关闭' : '暂未关联窗口的任务') + '</h2>' +
+      hint(live ? '未完成的任务可移交其他窗口；已结束的可直接收掉。' : '暂未读取到窗口列表，恢复后自动归类。') +
       '<div class="cluster-list">' + groups.join('') + '</div></section>';
   }
 
@@ -157,11 +157,11 @@ window.createWorkView = function (app) {
     const info = state.info;
     if (!state.loaded) return '';
     if (info.state === 'down') {
-      return notice((info.startError || info.message || '调度程序没启动').replace(/。$/, '') + '。窗口照常能看' +
-        (state.tasks.length ? '，下面的后台任务是断开前的样子。' : '，后台任务要启动它才看得到。'), startButton());
+      return notice((info.startError || info.message || '调度程序未启动').replace(/。$/, '') + '。窗口列表可正常查看' +
+        (state.tasks.length ? '，当前后台任务为断开前的记录。' : '，启动调度程序后可查看后台任务。'), startButton());
     }
     if (info.state === 'error') return notice(info.message, '', true);
-    return (info.backend === false ? notice('后台正在重新启动，任务暂时动不了。') : '') +
+    return (info.backend === false ? notice('后台正在重启，暂不可操作任务。') : '') +
       info.alerts.map(function (a) {
         return notice(a.message + (a.count > 1 ? '（' + a.count + ' 次）' : '') + ' · ' + formatClock(a.at), a.dismiss ? dismissButton(a) : '');
       }).join('');
@@ -169,7 +169,7 @@ window.createWorkView = function (app) {
 
   // Not a warning: it sits at the end of the list, where the older tasks would have been.
   function limitNote() {
-    return state.loaded && state.info.state === 'up' && state.info.limited ? hint('更早的任务没列出来，这里只有最近 ' + state.tasks.length + ' 个。') : '';
+    return state.loaded && state.info.state === 'up' && state.info.limited ? hint('仅显示最近 ' + state.tasks.length + ' 个任务。') : '';
   }
 
   // ---------- loading ----------
@@ -189,7 +189,7 @@ window.createWorkView = function (app) {
         });
       }
     } catch (_) {
-      state.info = Object.assign({}, state.info, { state: 'error', message: '读取后台任务失败，稍后自动再试。' });
+      state.info = Object.assign({}, state.info, { state: 'error', message: '读取后台任务失败，稍后自动重试。' });
     }
     state.loaded = true;
     app.renderList();
@@ -330,20 +330,20 @@ window.createWorkView = function (app) {
       '<div class="task-tabs" role="tablist" aria-label="任务内容" id="taskTabs"></div>' +
       '<div class="task-body" id="taskBody" tabindex="0" role="tabpanel"><div id="taskTop"></div><div id="taskRows"></div></div>' +
       '<form class="task-compose" id="taskCompose"><div id="taskTiers"></div>' +
-        '<div class="compose-row"><textarea id="taskText" class="form-control" rows="2" maxlength="20000" aria-label="要对它说的话"></textarea>' +
+        '<div class="compose-row"><textarea id="taskText" class="form-control" rows="2" maxlength="20000" aria-label="补充消息"></textarea>' +
         '<button type="submit" class="btn btn-primary" id="taskSend"></button></div></form>';
   }
 
   function button(action, label, extra) {
     return '<button type="button" class="btn btn-sm ' + (extra || 'btn-secondary') + '" data-act="' + action + '" data-key="act-' + action + '"' + (state.busy ? ' disabled' : '') + '>' +
-      (state.busy === action ? '请稍等…' : label) + '</button>';
+      (state.busy === action ? '处理中…' : label) + '</button>';
   }
 
   // Its words went into another task, so that one is where to look.
   function mergedBox(task) {
     const id = task.status.mergedInto;
     const into = state.tasks.find(function (t) { return t.id === id; });
-    return '<div class="task-note"><strong>已经并进别的任务，这一个不再单独做。</strong><p>并进了：' + (into
+    return '<div class="task-note"><strong>已并入其他任务，不再单独执行。</strong><p>已并入：' + (into
       ? '<button type="button" class="jump-link" data-task="' + esc(into.id) + '" data-key="merged-into">' + esc(into.name) + '</button>'
       : '任务 ' + esc(String(id).slice(0, 8))) + '</p></div>';
   }
@@ -352,29 +352,29 @@ window.createWorkView = function (app) {
     const t = task.takeover || {};
     const opening = t.state === 'opening';
     const manual = t.line && !opening && !t.paneId;
-    let html = '<strong>' + (opening ? '正在打开窗口，终端就绪后接上原来的会话…' : '现在由你在终端里操作，后台不会碰它。') + '</strong>';
+    let html = '<strong>' + (opening ? '正在打开窗口，就绪后接入原会话…' : '当前由终端接管，后台已暂停操作。') + '</strong>';
     if (t.error) html += '<p class="bad">' + esc(t.error) + '</p>';
-    if (!opening) html += '<p>' + (t.paneId ? '窗口关掉后会自动放回后台。' : '终端关掉后，点「放回后台」，之后才能在这里续跑。') + '</p>';
+    if (!opening) html += '<p>' + (t.paneId ? '关闭窗口后自动放回后台。' : '关闭终端后，点击「放回后台」方可继续在后台续跑。') + '</p>';
     if (manual) {
       html += '<p>在 <code>' + esc(t.cwd) + '</code> 运行：</p><pre class="plain boxed">' + esc(t.line) + '</pre>' +
         (t.notes || []).map(function (n) { return '<p>· ' + esc(n) + '</p>'; }).join('');
     } else if (!opening && !t.paneId) {
-      html += '<p>这次接管不是从中控台点的，这里没有续接命令。</p>';
+      html += '<p>非中控台发起的接管，无续接命令。</p>';
     }
-    return '<div class="task-note">' + html + '<div class="btn-row">' + (t.paneId ? button('focus', '跳到那个窗口', 'btn-primary') : '') +
+    return '<div class="task-note">' + html + '<div class="btn-row">' + (t.paneId ? button('focus', '跳到窗口', 'btn-primary') : '') +
       (manual ? button('copy-line', '复制续接命令') : '') + button('release', '放回后台') + '</div></div>';
   }
 
   function factsOf(task, main) {
     const d = state.detail;
-    const picked = d ? (d.chosenBy === 'user' ? '你点名的：“' + (d.userQuote || '') + '”' : '主窗选的') + '。' + (d.reason || '') + (d.pickHow ? '（账号：' + d.pickHow + '）' : '') : '';
+    const picked = d ? (d.chosenBy === 'user' ? 'AI 标注用户点名：“' + (d.userQuote || '') + '”' : '主窗选择') + '。' + (d.reason || '') + (d.pickHow ? '（账号：' + d.pickHow + '）' : '') : '';
     return [
-      ['谁在做', [app.accountLabel(task.account) === task.account ? task.client + ' · ' + task.account : app.accountLabel(task.account), task.model, task.effort].filter(Boolean).join(' · ')],
+      ['执行账号', [app.accountLabel(task.account) === task.account ? task.client + ' · ' + task.account : app.accountLabel(task.account), task.model, task.effort].filter(Boolean).join(' · ')],
       ['难度', task.difficultyText || '没填'],
-      ['谁选的', picked],
-      ['归哪个窗口', main ? main.name : (task.parentName || '没留下名字') + (app.windowsLive() ? '（窗口已不在）' : '')],
+      ['选择方式', picked],
+      ['所属窗口', main ? main.name : (task.parentName || '未命名') + (app.windowsLive() ? '（已关闭）' : '')],
       ['目录', task.cwd],
-      ['时间', '派于 ' + formatFullTime(task.createdAt) + (task.runs > 1 ? '，跑过 ' + task.runs + ' 轮' : '') + (task.handoffs ? '，续接 ' + task.handoffs + ' 次' : '')],
+      ['时间', '派发于 ' + formatFullTime(task.createdAt) + (task.runs > 1 ? '，共 ' + task.runs + ' 轮' : '') + (task.handoffs ? '，续接 ' + task.handoffs + ' 次' : '')],
       ['模拟器', (task.devices || []).join('、')],
       ['类别', CATEGORIES[task.category] || task.category]
     ].filter(function (f) { return f[1]; });
@@ -386,7 +386,7 @@ window.createWorkView = function (app) {
     const box = $('mapInspector');
     if (!task) {
       box.__task = null;
-      paint(box, '<div class="empty-state"><h3>' + (state.detailError ? '打不开这个任务' : '正在读取任务…') + '</h3><p>' + esc(state.detailError) + '</p></div>');
+      paint(box, '<div class="empty-state"><h3>' + (state.detailError ? '无法打开任务' : '正在读取任务…') + '</h3><p>' + esc(state.detailError) + '</p></div>');
       return true;
     }
     shell();
@@ -402,11 +402,11 @@ window.createWorkView = function (app) {
       (state.detailError && state.info.state !== 'down' ? notice(state.detailError) : '') + (taking ? takeoverBox(task) : '') + (code === 'merged' ? mergedBox(task) : '') +
       '<div class="btn-row">' +
         (isEnded(task) && bucket(task) === 'review' && !main && app.windowsLive() ? button('ack', '知道了') : '') +
-        (task.status.background?.notice && task.status.background.collectable ? button('collect', '就按这份结果收') : '') +
+        (task.status.background?.notice && task.status.background.collectable ? button('collect', '采用当前结果') : '') +
         (isEnded(task) || code === 'taken-over' ? '' : button('stop', code === 'queued' ? '取消排队' : '停止', 'btn-danger-soft')) +
         (!taking && task.sessionId ? button('takeover', '接管到终端') : '') +
         '<button type="button" class="btn btn-sm btn-secondary" data-open="more" data-key="act-more" aria-expanded="' + more + '">' + (more ? '收起' : '更多') + '</button>' +
-      '</div>' + (more ? '<div class="btn-row">' + (main ? button('main', '跳到主窗') : '') + button('transfer', '交给别的窗口') + button('redo', '换 AI 重做') + '</div>' +
+      '</div>' + (more ? '<div class="btn-row">' + (main ? button('main', '跳到主窗') : '') + button('transfer', '移交窗口') + button('redo', '换 AI 重做') + '</div>' +
         '<div class="kv-grid">' + factsOf(task, main).map(function (f) { return '<div class="kv-key">' + f[0] + '</div><div class="kv-val">' + esc(f[1]) + '</div>'; }).join('') + '</div>' : ''));
     $('taskTabs').style.display = more ? '' : 'none';
     paint($('taskTabs'), !more ? '' : TABS.map(function (t) {
@@ -421,11 +421,11 @@ window.createWorkView = function (app) {
   function tierPicker() {
     const real = state.detail && state.detail.tiers;
     const actual = real && real[state.tier];
-    return '<div class="access-dispatch" role="group" aria-label="什么时候让它看到">' + TIERS.map(function (t) {
+    return '<div class="access-dispatch" role="group" aria-label="发送时机">' + TIERS.map(function (t) {
       const on = state.tier === t[0];
       return '<button type="button" class="seg-btn' + (on ? ' active' : '') + '" data-tier="' + t[0] + '" data-key="tier-' + t[0] + '" aria-pressed="' + on + '">' + t[1] + '</button>';
     }).join('') + '</div><div class="tier-hint">' + (!actual ? '' : actual === state.tier ? TIER_HINT[actual]
-      : '这家 AI 做不到「' + TIER_TEXT[state.tier] + '」，实际会「' + TIER_TEXT[actual] + '」：' + TIER_HINT[actual]) + '</div>';
+      : '当前 AI 不支持「' + TIER_TEXT[state.tier] + '」，将按「' + TIER_TEXT[actual] + '」处理：' + TIER_HINT[actual]) + '</div>';
   }
 
   function renderCompose(task) {
@@ -434,8 +434,8 @@ window.createWorkView = function (app) {
     const can = task.takeover?.state !== 'opening' && (ended ? Boolean(task.sessionId) : state.open.has('more') && (code === 'running' || code === 'permission'));
     $('taskCompose').style.display = can ? '' : 'none';
     if (!can) return;
-    paint($('taskTiers'), ended ? '<div class="tier-hint">任务已经结束。发出去就是接着原来的会话再跑一轮，不写内容就让它接着做完。</div>' : tierPicker());
-    $('taskText').placeholder = ended ? '接着说点什么（可以不写）' : '补充一句，Ctrl+Enter 发送';
+    paint($('taskTiers'), ended ? '<div class="tier-hint">任务已结束。发送后将在原会话继续执行，留空则继续完成剩余工作。</div>' : tierPicker());
+    $('taskText').placeholder = ended ? '补充内容（可留空）' : '输入消息（Ctrl+Enter 发送）';
     const send = $('taskSend');
     send.textContent = state.busy === 'say' ? '发送中…' : ended ? '续跑' : '发送';
     send.disabled = Boolean(state.busy);
@@ -450,21 +450,21 @@ window.createWorkView = function (app) {
       const long = text.length > 1500;
       const shown = open || !long ? text : text.slice(0, 1500) + '…';
       const toggle = long ? '<button type="button" class="jump-link" data-open="' + esc(key) + '" data-key="open-' + esc(key) + '">' + (open ? '收起' : '展开全部') + '</button>' : '';
-      if (r.kind === 'user') return '<div class="chat-turn you"><div class="chat-who">发给它的' + time + '</div><div class="chat-you">' + esc(shown) + '</div>' + toggle + '</div>';
-      return '<div class="chat-turn ai"><div class="chat-who">它说' + time + '</div><div class="prose">' + window.toProse(shown, esc) + '</div>' + toggle + (open && r.cut ? hint('太长，只显示前面一部分。') : '') + '</div>';
+      if (r.kind === 'user') return '<div class="chat-turn you"><div class="chat-who">发送' + time + '</div><div class="chat-you">' + esc(shown) + '</div>' + toggle + '</div>';
+      return '<div class="chat-turn ai"><div class="chat-who">回复' + time + '</div><div class="prose">' + window.toProse(shown, esc) + '</div>' + toggle + (open && r.cut ? hint('内容过长，已截断。') : '') + '</div>';
     }
     const flat = text.replace(/\s+/g, ' ').trim();
     const head = (r.title || '').replace(/…$/, '');
     const brief = head.length > 12 && flat.startsWith(head) ? '' : flat;
     const dot = r.status === 'failed' ? 'bad' : r.status === 'running' ? 'live' : r.kind === 'tool' ? 'ok' : 'muted';
-    const status = { running: '进行中', failed: '没成', canceled: '取消了' }[r.status] || '';
+    const status = { running: '进行中', failed: '失败', canceled: '已取消' }[r.status] || '';
     const can = Boolean(text);
     return '<div class="chat-tool ' + esc(r.kind) + (open ? ' open' : '') + '">' +
       '<button type="button" class="chat-tool-line"' + (can ? ' data-open="' + esc(key) + '" data-key="open-' + esc(key) + '" aria-expanded="' + open + '"' : ' disabled') + '>' +
         '<span class="chat-dot ' + dot + '"></span><strong' + (brief ? '' : ' class="wide"') + '>' + esc(r.title) + '</strong>' +
         '<span class="chat-brief">' + esc(open ? '' : brief.slice(0, 200)) + '</span>' +
         (status ? '<span class="step-status ' + esc(r.status) + '">' + status + '</span>' : '') + time + '</button>' +
-      (open ? '<pre class="plain">' + esc(text) + '</pre>' + (r.cut ? hint('太长，只显示前面一部分。') : '') : '') + '</div>';
+      (open ? '<pre class="plain">' + esc(text) + '</pre>' + (r.cut ? hint('内容过长，已截断。') : '') : '') + '</div>';
   }
 
   // Only what it was told and what it said stay open; thinking and tool steps in between fold into one line.
@@ -494,7 +494,7 @@ window.createWorkView = function (app) {
     const steps = f.rows.length - think;
     const bad = f.rows.filter(function (x) { return x.r.status === 'failed'; }).length;
     const live = f.rows.some(function (x) { return x.r.status === 'running'; });
-    const text = [think ? '想了 ' + think + ' 次' : '', steps ? '做了 ' + steps + ' 步' : ''].filter(Boolean).join(' · ') + (bad ? '，' + bad + ' 步没成' : '');
+    const text = [think ? '思考 ' + think + ' 次' : '', steps ? '执行 ' + steps + ' 步' : ''].filter(Boolean).join(' · ') + (bad ? '，' + bad + ' 步失败' : '');
     const last = f.rows[f.rows.length - 1].r;
     return '<div class="chat-fold' + (open ? ' open' : '') + '"><button type="button" class="chat-fold-line" data-open="' + esc(f.key) + '" data-key="open-' + esc(f.key) + '" aria-expanded="' + open + '">' +
       '<span class="chat-caret">' + (open ? '▾' : '▸') + '</span><span>' + esc(text) + '</span>' + (live ? '<span class="chat-dot live"></span><span class="step-status running">进行中</span>' : '') +
@@ -506,14 +506,14 @@ window.createWorkView = function (app) {
 
   function askNote(d) {
     if (!d || !d.permissions.length) return '';
-    return '<div class="task-note"><strong>它在等答复。一般由主窗回答，你也可以直接定。</strong>' + d.permissions.map(function (p) {
+    return '<div class="task-note"><strong>等待答复，通常由主窗处理，也可直接答复。</strong>' + d.permissions.map(function (p) {
       return '<p>' + esc(p.questions.length ? p.questions.map(function (q) { return q.question; }).join('；') : [p.title || p.tool, p.description].filter(Boolean).join('：')) + '</p>';
-    }).join('') + '<div class="btn-row">' + button('answer', '我来回答', 'btn-primary') + '</div></div>';
+    }).join('') + '<div class="btn-row">' + button('answer', '直接答复', 'btn-primary') + '</div></div>';
   }
 
   function promptTab(d) {
-    return '<pre class="plain">' + esc(d.prompt) + '</pre>' + (d.promptCut ? hint('太长，只显示前面一部分。') : '') +
-      (d.messages.length ? '<h3 class="rel-title">后来补充的话</h3>' + d.messages.map(function (m) {
+    return '<pre class="plain">' + esc(d.prompt) + '</pre>' + (d.promptCut ? hint('内容过长，已截断。') : '') +
+      (d.messages.length ? '<h3 class="rel-title">补充消息</h3>' + d.messages.map(function (m) {
         return '<div class="step user"><div class="step-head"><strong>' + esc(TIER_TEXT[m.effective] || '') + '</strong><time>' + esc(formatClock(m.at)) + '</time></div><pre class="plain">' + esc(m.text) + '</pre></div>';
       }).join('') : '');
   }
@@ -522,19 +522,19 @@ window.createWorkView = function (app) {
     const x = d.result;
     return askNote(d) + (x.detail ? '<div class="task-note"><strong>' + esc(x.reasonLabel || '说明') + '</strong><p>' + esc(x.detail) + '</p></div>' : '') +
       d.refusals.filter(function (r) { return !r.void_reason; }).map(function (r) {
-        return '<div class="task-note"><strong>' + (r.scope === 'whole' ? '整项拒绝' : '有一部分拒绝') + '</strong><p>' + esc(r.reason) + '</p></div>';
+        return '<div class="task-note"><strong>' + (r.scope === 'whole' ? '整项拒绝' : '部分拒绝') + '</strong><p>' + esc(r.reason) + '</p></div>';
       }).join('') +
-      (x.text ? '<div class="prose">' + window.toProse(x.text, esc) + '</div>' + (x.cut ? hint('太长，只显示前面一部分。') : '') : hint(x.reason ? '它没留下文字。' : '还没有结果。')) +
-      (d.runList.length > 1 ? '<h3 class="rel-title">每一轮</h3>' + d.runList.map(function (r) {
-        return hint('第 ' + r.n + ' 轮 · ' + formatClock(r.startedAt) + ' 开始 · ' + (r.reasonLabel || '还没结束'));
+      (x.text ? '<div class="prose">' + window.toProse(x.text, esc) + '</div>' + (x.cut ? hint('内容过长，已截断。') : '') : hint(x.reason ? '无文字回复。' : '暂无结果。')) +
+      (d.runList.length > 1 ? '<h3 class="rel-title">执行轮次</h3>' + d.runList.map(function (r) {
+        return hint('第 ' + r.n + ' 轮 · ' + formatClock(r.startedAt) + ' 开始 · ' + (r.reasonLabel || '进行中'));
       }).join('') : '');
   }
 
   function filesTab(f) {
-    if (!f) return hint('正在从过程里找…');
+    if (!f) return hint('正在读取改动文件…');
     if (f.error) return notice(f.error);
     return (f.files.length ? '<ul class="file-list">' + f.files.map(function (x) { return '<li><code>' + esc(x.path) + '</code><span>' + x.times + ' 次</span></li>'; }).join('') + '</ul>'
-      : hint('过程里没看到它改文件。')) + hint('这里只认得它用改文件工具做的改动，用命令改的看不出来。' + (f.whole ? '' : '过程太长，更早的没算进来。'));
+      : hint('未检测到文件修改。')) + hint('仅统计通过文件编辑工具进行的修改，不包含命令修改。' + (f.whole ? '' : '过程过长，较早记录未计入。'));
   }
 
   // After a long task is carried on in a new session, each session's process is looked at on its own.
@@ -542,7 +542,7 @@ window.createWorkView = function (app) {
     const last = (task.handoffs || 0) + 1;
     if (last < 2) return '';
     const now = state.segment || last;
-    return '<div class="btn-row segments" role="group" aria-label="看哪一段过程">' + Array.from({ length: last }, function (_, i) {
+    return '<div class="btn-row segments" role="group" aria-label="过程分段">' + Array.from({ length: last }, function (_, i) {
       const on = i + 1 === now;
       return '<button type="button" class="role-pill' + (on ? ' active' : '') + '" data-segment="' + (i + 1) + '" data-key="segment-' + (i + 1) + '" aria-pressed="' + on + '">第 ' + (i + 1) + ' 段' + (i + 1 === last ? '（最新）' : '') + '</button>';
     }).join('') + '</div>';
@@ -574,8 +574,8 @@ window.createWorkView = function (app) {
     const from = body.scrollTop;
     const follow = !list.children.length || height - from - body.clientHeight < 60;
     paint(top, askNote(state.detail) + segments(task) + (r && r.error ? notice(r.error) : '') +
-      (r && r.hasOlder ? '<button type="button" class="more-btn" data-act="older" data-key="older">看更早的过程</button>' : '') +
-      (!r ? hint(task.status.code === 'queued' ? '还在排队，没开始做。' : '正在读取过程…') : !all.length && !r.error ? hint('还没有过程。') : ''));
+      (r && r.hasOlder ? '<button type="button" class="more-btn" data-act="older" data-key="older">加载更早过程</button>' : '') +
+      (!r ? hint(task.status.code === 'queued' ? '排队中，尚未开始。' : '正在读取过程…') : !all.length && !r.error ? hint('暂无过程记录。') : ''));
     paintList(list, processRows(all));
     if (state.prepend) body.scrollTop = from + body.scrollHeight - height;
     else if (follow) body.scrollTop = body.scrollHeight;
@@ -590,7 +590,7 @@ window.createWorkView = function (app) {
     try {
       await action();
     } catch (err) {
-      showToast(err.message || '没做成');
+      showToast(err.message || '操作失败');
     } finally {
       state.busy = '';
       renderDetail();
@@ -601,15 +601,15 @@ window.createWorkView = function (app) {
 
   function transfer(what, name) {
     const targets = app.windows().filter(function (w) { return w.session && w.role !== 'child' && w.session !== what.from && w.session !== what.parent; });
-    const body = targets.length ? '<div class="form-field"><label class="form-label" for="transferTo">交给</label><select class="form-control" id="transferTo" name="toPane">' +
+    const body = targets.length ? '<div class="form-field"><label class="form-label" for="transferTo">目标窗口</label><select class="form-control" id="transferTo" name="toPane">' +
       targets.map(function (w) { return '<option value="' + esc(w.id) + '">' + esc(w.name + ' · ' + w.workspace + ' · ' + w.client) + '</option>'; }).join('') + '</select></div>' +
-      hint('没看过的结果会一起转过去，以后的消息也发给那个窗口。任务照常跑，不受影响。' + (what.from ? '只移交后台任务，旧派活开的子窗不动。' : '')) : '<p>现在没有别的窗口能接。</p>';
-    app.dialog('移交给别的窗口', hint(name) + body, targets.length ? {
+      hint('未读结果与后续消息将一并转交，任务继续运行。' + (what.from ? '仅移交后台任务，不影响已有子窗。' : '')) : '<p>暂无可接收的窗口。</p>';
+    app.dialog('移交任务', hint(name) + body, targets.length ? {
       label: '移交',
       run: async function (dialog) {
         const done = await apiPost('/api/tasks/transfer', { task: what.task, from: what.from, toPane: $('transferTo').value });
         dialog.close();
-        showToast('已移交 ' + done.moved + ' 个任务给「' + done.name + '」');
+        showToast('已移交 ' + done.moved + ' 个任务至「' + done.name + '」');
         load();
       }
     } : null);
@@ -627,10 +627,10 @@ window.createWorkView = function (app) {
 
   function redo(task) {
     const main = app.windowOf(task.parent);
-    app.dialog('换 AI 重做', hint('换谁由主窗来定。把下面这段发给主窗就行，可以先改。') + '<textarea class="form-control" id="redoText" rows="9" aria-label="发给主窗的话">' + esc(redoText(task)) + '</textarea>', {
+    app.dialog('换 AI 重做', hint('复制以下内容发送给主窗，可先编辑。') + '<textarea class="form-control" id="redoText" rows="9" aria-label="发给主窗的话">' + esc(redoText(task)) + '</textarea>', {
       label: main ? '复制并跳到主窗' : '复制',
       run: async function (dialog) {
-        await copyText($('redoText').value, '已复制，粘贴给主窗就行');
+        await copyText($('redoText').value, '已复制，请粘贴至主窗');
         dialog.close();
         if (main) focusWindow(main.id);
       }
@@ -639,16 +639,16 @@ window.createWorkView = function (app) {
 
   function takeover(task) {
     const live = !isEnded(task);
-    app.dialog('接管到终端', '<p>' + (live ? '开窗时等终端就绪再停后台。只要命令时直接停后台。确认停干净了，再' : '会') + '在终端里接着同一段对话。接管期间后台不会碰它。</p>' +
-      '<label class="choice"><input type="radio" name="how" value="open" checked><span><strong>打开一个 Herdr 窗口接着做</strong><small>窗口关掉后自动放回后台</small></span></label>' +
-      '<label class="choice"><input type="radio" name="how" value="copy"><span><strong>只给我命令</strong><small>自己开终端，用完回来点「放回后台」</small></span></label>', {
-      label: live ? '停掉后台并接管' : '接管',
+    app.dialog('接管到终端', '<p>' + (live ? '选择打开窗口将在终端就绪后停止后台；选择仅复制命令将直接停止后台。' : '') + '确认停止后在终端继续原会话，接管期间后台不再操作。</p>' +
+      '<label class="choice"><input type="radio" name="how" value="open" checked><span><strong>打开 Herdr 窗口接管</strong><small>关闭窗口后自动放回后台</small></span></label>' +
+      '<label class="choice"><input type="radio" name="how" value="copy"><span><strong>仅复制命令</strong><small>手动开终端，结束后点击「放回后台」</small></span></label>', {
+      label: live ? '停止后台并接管' : '接管',
       run: async function (dialog) {
         const open = dialog.content.querySelector('[name="how"]:checked').value === 'open';
         const done = await apiPost('/api/tasks/takeover', { task: task.id, open: open });
         dialog.close();
-        if (open) showToast('正在打开窗口，终端就绪后接管');
-        else await copyText(done.line, '后台已停，命令已复制');
+        if (open) showToast('正在打开窗口，就绪后接管');
+        else await copyText(done.line, '后台已停止，命令已复制');
         loadDetail();
         load();
       }
@@ -657,12 +657,12 @@ window.createWorkView = function (app) {
 
   function stop(task) {
     const queued = task.status.code === 'queued';
-    app.dialog(queued ? '取消排队' : '停止任务', '<p>' + (queued ? '它还没开始，取消后不会再跑。' : '它会马上停下，已经改的文件留着。之后还能续跑。') + '</p>', {
-      label: queued ? '取消它' : '停掉',
+    app.dialog(queued ? '取消排队' : '停止任务', '<p>' + (queued ? '任务尚未开始，取消后不再执行。' : '任务将立即停止，已修改的文件会保留，之后可续跑。') + '</p>', {
+      label: queued ? '取消排队' : '停止任务',
       run: async function (dialog) {
         await apiPost('/api/tasks/stop', { task: task.id });
         dialog.close();
-        showToast('已停');
+        showToast('已停止');
         loadDetail();
         load();
       }
@@ -691,12 +691,12 @@ window.createWorkView = function (app) {
           loadDetail();
           return;
         }
-        app.dialog('就按这份结果收', '<pre class="plain">' + esc(detail.backgroundNotice) + '</pre><p>收下最后一段回复，停掉后台命令和任务进程，记为做完。</p>', {
-          label: '就按这份结果收',
+        app.dialog('采用当前结果', '<pre class="plain">' + esc(detail.backgroundNotice) + '</pre><p>采用最后一段回复，停止后台命令和任务进程，并标记为已完成。</p>', {
+          label: '采用当前结果',
           run: async function (dialog) {
             await apiPost('/api/tasks/collect', { task: task.id, notice });
             dialog.close();
-            showToast('已收下');
+            showToast('已采用结果');
             loadDetail();
             load();
           }
@@ -706,14 +706,14 @@ window.createWorkView = function (app) {
       ack: function () {
         run('ack', async function () {
           const done = await apiPost('/api/tasks/ack', { task: task.id });
-          showToast(done.count ? '已收掉' : '没有需要收掉的未读提醒');
+          showToast(done.count ? '已收掉' : '无未读提醒');
         });
       },
       answer: function () { answerHere(task); },
       release: function () {
         run('release', async function () {
           await apiPost('/api/tasks/release', { task: task.id });
-          showToast('已放回后台，可以续跑了');
+          showToast('已放回后台，可继续续跑');
         });
       }
     };
@@ -741,33 +741,33 @@ window.createWorkView = function (app) {
       outgoing = null;
       if (input.value === text) input.value = '';
       if (ended) state.tab = null;
-      showToast(ended ? '已续跑' : '已送到，实际是「' + (TIER_TEXT[done.effective] || done.label) + '」');
+      showToast(ended ? '已续跑' : '已发送，生效方式：「' + (TIER_TEXT[done.effective] || done.label) + '」');
     });
   }
 
   // ---------- what background tasks put on the to-do page ----------
   function askBody(item) {
     const a = item.ask;
-    const look = item.here ? '' : app.todo.button('task', item, '看这个任务');
+    const look = item.here ? '' : app.todo.button('task', item, '查看任务');
     if (a.questions.length) {
       return a.questions.map(function (q, i) {
         return '<fieldset class="question" data-question="' + i + '"><legend>' + esc(q.question) + (q.multi ? '（可多选）' : '') + '</legend>' + q.options.map(function (o, j) {
           return '<label class="choice"><input type="' + (q.multi ? 'checkbox' : 'radio') + '" name="q' + i + '-' + esc(item.id) + '" value="' + j + '"><span><strong>' + esc(o.label) + '</strong>' +
             (o.description ? '<small>' + esc(o.description) + '</small>' : '') + '</span></label>';
-        }).join('') + '<input class="form-control" type="text" maxlength="4000" data-other aria-label="自己写答案" placeholder="' + (q.options.length ? '都不合适就自己写' : '写下答案') + '"></fieldset>';
-      }).join('') + '<p class="impact">答完它会马上照这个接着做，收不回来。不回答的话，它会自己想办法或停下。</p>' +
-        '<div class="btn-row">' + app.todo.button('allow', item, '就这么答', 'btn-primary') + app.todo.button('deny', item, '不回答') + look + '</div>';
+        }).join('') + '<input class="form-control" type="text" maxlength="4000" data-other aria-label="自定义答案" placeholder="' + (q.options.length ? '自定义答案' : '输入答案') + '"></fieldset>';
+      }).join('') + '<p class="impact">提交后立即继续执行，无法撤回。不回答则由任务自行处理或停止。</p>' +
+        '<div class="btn-row">' + app.todo.button('allow', item, '提交答案', 'btn-primary') + app.todo.button('deny', item, '暂不回答') + look + '</div>';
     }
-    return '<p>它想' + (a.tool ? '用「' + esc(a.tool) + '」' : '做下面这一步') + (a.description ? '：' + esc(a.description) : '') + '</p>' + (a.text ? '<pre class="plain boxed">' + esc(a.text) + '</pre>' : '') +
-      (a.cut ? '<p class="bad">内容太长，这里没显示完。拿不准就先看任务再定。</p>' : '') +
-      '<p class="impact">允许：它马上执行上面这一步，执行了就收不回来。拒绝：这一步不做，它会知道被拒绝，再自己决定怎么继续。</p>' +
-      '<div class="btn-row">' + app.todo.button('allow', item, '允许这一步', 'btn-primary') + app.todo.button('deny', item, '拒绝', 'btn-danger-soft') + look + '</div>';
+    return '<p>请求' + (a.tool ? '调用「' + esc(a.tool) + '」' : '执行以下操作') + (a.description ? '：' + esc(a.description) : '') + '</p>' + (a.text ? '<pre class="plain boxed">' + esc(a.text) + '</pre>' : '') +
+      (a.cut ? '<p class="bad">内容过长已截断，请先查看任务确认。</p>' : '') +
+      '<p class="impact">允许后立即执行且无法撤回；拒绝则不执行，任务将自行决定后续。</p>' +
+      '<div class="btn-row">' + app.todo.button('allow', item, '允许', 'btn-primary') + app.todo.button('deny', item, '拒绝', 'btn-danger-soft') + look + '</div>';
   }
 
   // label and body draw the card; request says what a button on it does.
   const todoKinds = {
     ask: {
-      label: function (item) { return item.ask.questions.length ? '有问题问你' : '要你授权'; },
+      label: function (item) { return item.ask.questions.length ? '待答复' : '待授权'; },
       body: function (item) { return hint(item.why + (item.parentName ? ' · 主窗「' + item.parentName + '」' : '')) + askBody(item); },
       request: function (action, item, card, error) {
         const body = { task: item.task, id: item.ask && item.ask.id, decision: action };
@@ -775,21 +775,21 @@ window.createWorkView = function (app) {
           body.answers = answersOf(card, item.ask.questions, error);
           if (!body.answers) return null;
         }
-        return { path: '/api/tasks/permit', body: body, done: action === 'allow' ? '已答复，它接着做了' : '已告诉它不行' };
+        return { path: '/api/tasks/permit', body: body, done: action === 'allow' ? '已答复' : '已拒绝' };
       }
     },
     note: {
-      label: function () { return '主窗转给你'; },
+      label: function () { return '主窗转交'; },
       body: function (item) {
-        return '<p>' + esc(item.text) + '</p><p class="impact">有话要说，到任务或主窗里说。点「处理好了」只是把它从这里拿掉。</p><div class="btn-row">' +
-          app.todo.button('task', item, '看这个任务', 'btn-primary') + app.todo.button('handled', item, '处理好了') + '</div>';
+        return '<p>' + esc(item.text) + '</p><p class="impact">「处理好了」仅移除此提醒；需沟通请前往任务或主窗。</p><div class="btn-row">' +
+          app.todo.button('task', item, '查看任务', 'btn-primary') + app.todo.button('handled', item, '处理好了') + '</div>';
       },
-      request: function (action, item) { return { path: '/api/tasks/handled', body: { id: item.note }, done: '已拿掉' }; }
+      request: function (action, item) { return { path: '/api/tasks/handled', body: { id: item.note }, done: '已移除' }; }
     },
     paused: {
       label: function () { return '账号暂停'; },
       body: function (item) {
-        return '<p>' + esc(item.text) + '</p><p class="impact">先自己打开它试试，能正常用再恢复。恢复后，主窗又能给它派活。</p><div class="btn-row">' + app.todo.button('unpause', item, '恢复派活', 'btn-primary') + '</div>';
+        return '<p>' + esc(item.text) + '</p><p class="impact">确认账号可正常使用后再恢复，恢复后可重新派活。</p><div class="btn-row">' + app.todo.button('unpause', item, '恢复派活', 'btn-primary') + '</div>';
       },
       request: function (action, item) { return { path: '/api/tasks/unpause', body: { account: item.account }, done: '已恢复派活' }; }
     },
@@ -804,15 +804,15 @@ window.createWorkView = function (app) {
           app.todo.button('dismiss', item, '知道了') + '</div>';
       },
       request: function (action, item) {
-        if (action === 'jump') return { path: '/api/focus-window', body: { paneId: item.pane }, done: '已跳到那个窗口' };
-        return { path: '/api/notices/dismiss', body: { id: item.notice }, done: '已拿掉' };
+        if (action === 'jump') return { path: '/api/focus-window', body: { paneId: item.pane }, done: '已跳转' };
+        return { path: '/api/notices/dismiss', body: { id: item.notice }, done: '已移除' };
       }
     },
     scheduler: {
       label: function () { return '后台报警'; },
       body: function (item) {
         return '<p>' + esc(item.text) + '</p>' + (state.info.startError ? '<p class="bad">' + esc(state.info.startError) + '</p>' : '') +
-          '<p class="impact">启动后会逐个核对没做完的任务，不会自己重跑。</p><div class="btn-row">' + startButton() + '</div>';
+          '<p class="impact">启动后将核对未完成任务，不会自动重跑。</p><div class="btn-row">' + startButton() + '</div>';
       }
     }
   };
@@ -829,7 +829,7 @@ window.createWorkView = function (app) {
     if (!d || !d.permissions.length) return;
     const ask = d.permissions[0];
     const item = { id: 'ask:' + ask.id, kind: 'ask', task: task.id, title: task.name, ask: ask, here: true };
-    const dialog = app.dialog('回答它', '<div class="todo-card in-dialog">' + askBody(item) + '<div class="form-error" role="alert"></div></div>', null);
+    const dialog = app.dialog('答复任务', '<div class="todo-card in-dialog">' + askBody(item) + '<div class="form-error" role="alert"></div></div>', null);
     dialog.content.querySelectorAll('[data-todo]').forEach(function (b) {
       b.addEventListener('click', function () {
         app.todo.perform(b, item, function () {
@@ -849,7 +849,7 @@ window.createWorkView = function (app) {
       if (other && !q.multi) picked.length = 0;
       if (other) picked.push(other);
       if (!picked.length) {
-        error.textContent = '「' + q.question + '」还没答。';
+        error.textContent = '请先回答「' + q.question + '」。';
         box.querySelector('input').focus();
         return null;
       }
@@ -871,9 +871,9 @@ window.createWorkView = function (app) {
     renderDetail();
     try {
       const done = await apiPost('/api/tasks/ack', { from: from });
-      showToast(done.count ? '已收掉 ' + done.count + ' 条未读提醒' : '没有需要收掉的未读提醒');
+      showToast(done.count ? '已收掉 ' + done.count + ' 条提醒' : '无未读提醒');
     } catch (err) {
-      showToast(err.message || '没做成');
+      showToast(err.message || '操作失败');
     } finally {
       state.busy = '';
       renderDetail();
@@ -900,7 +900,7 @@ window.createWorkView = function (app) {
     ['data-dismiss-alert', dismissAlert],
     ['data-act', act],
     ['data-more', function (value) { state.more.add(value); app.renderList(); }],
-    ['data-transfer-from', function (value) { transfer({ from: value }, '这个窗口的全部后台任务，共 ' + tasksOf(value).length + ' 个'); }],
+    ['data-transfer-from', function (value) { transfer({ from: value }, '该窗口全部后台任务（共 ' + tasksOf(value).length + ' 个）'); }],
     ['data-ack-from', ackFrom],
     ['data-tab', showTab],
     ['data-segment', showSegment],

@@ -26,7 +26,7 @@ test('active child with a previous question stays active in the list', () => {
   const [main, child, idle] = c.state.map.items;
   assert.equal(idle.status, '空闲');
   const folded = c.renderWindow(main, [child, idle], '');
-  assert.match(folded, /1 个在跑[\s\S]*2 个等主窗看/);
+  assert.match(folded, /1 个运行中[\s\S]*2 个待处理/);
   assert.doesNotMatch(folded, /children-branch/);
   c.state.map.expanded.add('m');
   for (const html of [c.renderWindow(main, [child, idle], ''), c.renderChild(child, '')]) {

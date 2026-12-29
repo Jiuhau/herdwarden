@@ -95,7 +95,7 @@ export class Dispatch {
         text: plain(skillSections.filter((t) => section(skill, t)).map((t) => `【${t}】\n${section(skill, t)}`).join('\n\n')) },
       { id: 'tool', title: '派活工具自己带的说明', when: '随工具自动带给 AI', path: shown(schedulerMcp), text: await this.toolText() },
     ];
-    return rows.map((r) => ({ ...r, error: r.text ? '' : '这一份现在读不到' }));
+    return rows.map((r) => ({ ...r, error: r.text ? '' : '暂不可读取' }));
   }
 
   async recent() {
@@ -128,7 +128,7 @@ export class Dispatch {
       return { state: 'ok', error: '', stats, byDifficulty, items };
     } catch (error) {
       if (error instanceof SchedulerError) return { state: error.code === 'OP' ? 'old' : 'error', error: error.message, stats: [], items: [] };
-      return { state: 'error', error: '调度程序的回复读不懂', stats: [], items: [] };
+      return { state: 'error', error: '调度程序返回格式异常', stats: [], items: [] };
     }
   }
 
@@ -140,7 +140,7 @@ export class Dispatch {
 
   account(id) {
     const found = this.accounts().find((a) => a.id === id);
-    if (!found) throw new UserError('登记里没有这个账号');
+    if (!found) throw new UserError('未找到该账号');
     return found;
   }
 
@@ -227,7 +227,7 @@ export class Dispatch {
 
   // ---------- 改登记：只调登记自己的命令，它校验、备份、出错退回 ----------
   async registryCommand(args, input) {
-    if (this.changing) throw new UserError('上一个操作还没结束，请稍等');
+    if (this.changing) throw new UserError('上一操作未完成，请稍候');
     this.changing = true;
     try {
       let done;
@@ -235,14 +235,14 @@ export class Dispatch {
         done = await run(process.execPath, [sharedFile(this.settings.agents, this.settings.manager, 'bin/agents-registry.mjs'), ...args, '--json'],
           { timeout: 30_000, input, env: { ...process.env, PYTHONUTF8: '1' } });
       } catch (error) {
-        if (error.code === 'TIMEOUT') throw new UserError('命令超时，没有拿到结果');
+        if (error.code === 'TIMEOUT') throw new UserError('命令执行超时');
         throw error;
       }
       let value;
       try { value = JSON.parse(done.stdout); } catch {
-        throw new UserError(field(done.stderr.trim().split(/\r?\n/).at(-1) || '', 200) || '命令没有返回可读的结果');
+        throw new UserError(field(done.stderr.trim().split(/\r?\n/).at(-1) || '', 200) || '命令返回格式异常');
       }
-      if (!isObject(value)) throw new UserError('命令返回的格式不对');
+      if (!isObject(value)) throw new UserError('命令返回格式异常');
       if (typeof value.error === 'string') throw new UserError(field(value.error, 300));
     } finally { this.changing = false; }
   }
@@ -258,7 +258,7 @@ export class Dispatch {
     const account = this.account(id).id;
     const last = this.accounts().find((a) => a.id === account)?.lastSchedule;
     if (!isObject(last) || !last.rules || (Array.isArray(last.rules) && !last.rules.length)) {
-      throw new UserError('这个号没有上次的自定义时间，要重新跟 AI 说');
+      throw new UserError('无历史自定义时段，请重新通过 AI 设定');
     }
     await this.registryCommand(['set-schedule', account, '--data', JSON.stringify({ rules: last.rules, otherwise: last.otherwise ?? null })]);
   }

@@ -225,7 +225,7 @@ export function quotaView(agent, row, group, now = new Date()) {
     const exhausted = isObject(quota.exhausted) ? quota.exhausted : null;
     if (exhausted) {
       const reset = asDate(exhausted.resetsAt);
-      if (!reset) return { kind: 'exhausted', text: sub?.exhaustedUnknownResetText || '本月已用完，重置时间没给' };
+      if (!reset) return { kind: 'exhausted', text: sub?.exhaustedUnknownResetText || '本月已用尽，未提供重置时间' };
       if (reset > now) {
         const wait = formatResetRemaining(reset, now).replace(/^剩 /, '');
         return { kind: 'exhausted', text: `${sub?.exhaustedText || '本月已用完'}，${wait}后重置` };
@@ -295,14 +295,14 @@ export function pendingAccounts(rows, registry) {
     const row = rows[a.id] || {};
     const [state] = authInfo(row);
     if (state === '未登录' || state === '授权过期') {
-      out.push({ id: 'login:' + a.id, kind: 'login', title: `${name(a)} ${state === '未登录' ? '没登录' : '登录过期了'}`,
-        command: field(a.command), text: '登录好之前，它的额度看不到，也派不了活。' });
+      out.push({ id: 'login:' + a.id, kind: 'login', title: `${name(a)} ${state === '未登录' ? '未登录' : '授权过期'}`,
+        command: field(a.command), text: '登录前无法查看额度或派发任务。' });
     } else if (Object.keys(row).length && !loginOnlyMeta({ tool: a.client }, row)) signedIn.push(row);
   }
   const resets = signedIn.map(usedUp);
   if (resets.length && resets.every((r) => r !== null)) {
     const timed = resets.filter(Boolean);
-    out.push({ id: 'quota', kind: 'quota', title: '所有能用的账号都没额度了', text: '新任务派不出去，要等额度重置，或者你去加额度。',
+    out.push({ id: 'quota', kind: 'quota', title: '所有可用账号额度已用尽', text: '暂无法派发新任务，请等待重置或补充额度。',
       resetsAt: timed.length ? Math.min(...timed) : null });
   }
   return out;
@@ -410,7 +410,7 @@ export class Quota {
 
   setOrder(keys) {
     if (!Array.isArray(keys) || keys.length > 100 || !keys.every((k) => typeof k === 'string' && k.length > 0 && k.length <= 120)) {
-      throw new UserError('排序格式不对');
+      throw new UserError('排序格式错误');
     }
     writeJson(this.orderFile, [...new Set(keys)]);
     this.onChange();
@@ -528,7 +528,7 @@ export class Quota {
   }
 
   noteVerificationOpened() {
-    this.lastText = '完成 Google 验证后，请点刷新';
+    this.lastText = '完成 Google 验证后点击刷新';
     this.onChange();
   }
 

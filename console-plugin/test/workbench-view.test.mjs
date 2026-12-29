@@ -66,10 +66,10 @@ test('已合并的任务算结束，详情里能点到并进的那个', () => {
   assert.deepEqual(Array.from(c.accountEntries(), (e) => e.count), [1]);
   c.work.state.selected = merged.id;
   c.work.renderDetail();
-  assert.match(elements.taskHead.innerHTML, /并进了[\s\S]*data-task="22222222-aaaa"[^>]*>任务22222222-aaaa/);
+  assert.match(elements.taskHead.innerHTML, /已并入：[\s\S]*data-task="22222222-aaaa"[^>]*>任务22222222-aaaa/);
   fill(c, [merged]);
   c.work.renderDetail();
-  assert.match(elements.taskHead.innerHTML, /并进了：任务 22222222/);
+  assert.match(elements.taskHead.innerHTML, /已并入：任务 22222222/);
 });
 
 test('同项目多窗口分组、跨窗等待依赖、协作徽章与右侧协作视图', () => {
@@ -156,6 +156,6 @@ test('同项目多窗口分组、跨窗等待依赖、协作徽章与右侧协�
   click({ 'data-window': 'w1:p1' });
   assert.equal(c.state.map.selectedProject, null);
   assert.equal(c.state.map.selectedId, 'w1:p1');
-  assert.match(elements.mapInspector.innerHTML, /它派出去的活[\s\S]*窗口协作动态/);
+  assert.match(elements.mapInspector.innerHTML, /派发任务[\s\S]*窗口协作动态/);
   assert.deepEqual(apiPosts, []);
 });
