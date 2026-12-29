@@ -118,8 +118,9 @@
   function renderForecast(cycles) {
     const short = cycles.filter(function (c) { return c.forecastText && (c.forecastTone === 'warn' || c.forecastTone === 'danger'); });
     if (!short.length) return '';
-    const text = short.map(function (c) {
-      return '<span class="' + c.forecastTone + '">' + esc(c.label + (short.length > 1 ? ' ' : '额度 ') + c.forecastText) + '</span>';
+    // 两段都不够时一行放不下，前一段只写时间
+    const text = short.map(function (c, i) {
+      return '<span class="' + c.forecastTone + '">' + esc(c.label + (short.length > 1 ? ' ' : '额度 ') + (i < short.length - 1 ? c.forecastShort : c.forecastText)) + '</span>';
     }).join('，');
     return renderQuotaLine('预计', text, short.map(function (c) { return c.label + '：' + (c.forecastTitle || c.forecastText); }).join('\n'));
   }

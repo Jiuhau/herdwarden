@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
-import { Quota, cardsFor, formatForecast, pendingAccounts, quotaNote, quotaView, readAccounts, statusCards } from '../app/quota.mjs';
+import { Quota, cardsFor, formatForecast, formatResetRemaining, pendingAccounts, quotaNote, quotaView, readAccounts, statusCards } from '../app/quota.mjs';
 import { loadSettings } from '../app/settings.mjs';
 import { sandbox } from './helpers.mjs';
 import { fakeHost, readUi } from './pages.mjs';
@@ -748,20 +748,25 @@ test('额度卡片标签：有 command 时单账号也显示 command；无 comma
 
 test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数不显示、Pi 保持干净', () => {
   const sameDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 20, exhaustAt: new Date(2026, 11, 23, 16, 40).getTime() }, now);
-  assert.equal(sameDay.text, '今天 16:40 用完');
+  assert.equal(sameDay.text, '今天 16:40 用完（4 小时后）');
   assert.equal(sameDay.tone, 'warn');
-  assert.match(sameDay.title, /20%\/小时/);
+  assert.equal(sameDay.title, '约 16:40 耗尽（平均每小时 20%）');
 
   const soon = formatForecast({ state: 'will_exhaust', tone: 'danger', ratePerHour: 50, exhaustAt: now.getTime() + 20 * 60_000 }, now);
   assert.equal(soon.tone, 'danger');
 
   const safe = formatForecast({ state: 'lasts_until_reset', tone: 'ok', ratePerHour: 5 }, now);
-  assert.deepEqual(safe, { text: '预计够用', tone: 'ok', title: '按当前速率预计可撑到重置（约 5%/小时）' });
+  assert.deepEqual(safe, { text: '预计够用', tone: 'ok', title: '预计可撑到重置（平均每小时 5%）' });
 
   const nextDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 24, 9, 5).getTime() }, now);
-  assert.equal(nextDay.text, '明天 09:05 用完');
+  assert.equal(nextDay.text, '明天 09:05 用完（21 小时后）');
   const later = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 1, exhaustAt: new Date(2026, 11, 26, 9, 5).getTime() }, now);
-  assert.equal(later.text, '12-26 09:05 用完');
+  assert.equal(later.text, '12-26 09:05 用完（3 天后）');
+  // 天数和重置那一列同一个取整；周和月的速度按天写
+  const week = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 0.87, exhaustAt: now.getTime() + 3.8 * 86400_000 }, now, 'week');
+  assert.match(week.text, /（4 天后）$/);
+  assert.equal(formatResetRemaining(new Date(now.getTime() + 3.8 * 86400_000), now), '剩 4 天');
+  assert.match(week.title, /（平均每天 20\.9%）$/);
 
   const rowWithForecast = {
     quota: {
@@ -784,18 +789,18 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
 
   const html = draw([card], [{}]).html();
   // 不够用：在额度条下面单独一行写哪段额度、大约什么时候用完，和上面各行同一套列；重置时间那一格不再塞字
-  assert.match(html, /<div class="quota-cycle-row" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 4 小时<\/span><\/div>/);
-  assert.match(html, /<div class="quota-cycle-row quota-line" title="5 小时：按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）"><span class="quota-label">预计<\/span><span class="quota-line-text"><span class="danger">5 小时额度 今天 12:30 用完<\/span><\/span><\/div><\/div>/);
+  assert.match(html, /<div class="quota-cycle-row" title="约 12:30 耗尽（平均每小时 45%）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 4 小时<\/span><\/div>/);
+  assert.match(html, /<div class="quota-cycle-row quota-line" title="5 小时：约 12:30 耗尽（平均每小时 45%）"><span class="quota-label">预计<\/span><span class="quota-line-text"><span class="danger">5 小时额度 今天 12:30 用完（30 分钟后）<\/span><\/span><\/div><\/div>/);
   assert.equal(html.match(/quota-line-text/g).length, 1);
   assert.doesNotMatch(html, /不够用|预计够用/);
   // 够用：不显示预测文字，完整说明挂在整行悬停提示里
-  assert.match(html, /<div class="quota-cycle-row" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 5 天<\/span><\/div>/);
+  assert.match(html, /<div class="quota-cycle-row" title="预计可撑到重置（平均每小时 1\.2%）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 5 天<\/span><\/div>/);
 
   // 两段都不够用：仍是一行
   const both = structuredClone(rowWithForecast);
   both.quota.windows[1].forecast = { state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 25, 8, 0).getTime() };
   const bothHtml = draw(statusCards([agent], { a: both }, { now }), [{}]).html();
-  assert.match(bothHtml, /<span class="quota-line-text"><span class="danger">5 小时 今天 12:30 用完<\/span>，<span class="warn">本周 12-25 08:00 用完<\/span><\/span>/);
+  assert.match(bothHtml, /<span class="quota-line-text"><span class="danger">5 小时 今天 12:30<\/span>，<span class="warn">本周 12-25 08:00 用完（2 天后）<\/span><\/span>/);
   assert.equal(bothHtml.match(/quota-line-text/g).length, 1);
 
   // 旧读数的提示也用同一行；没有额度条时照旧整句写

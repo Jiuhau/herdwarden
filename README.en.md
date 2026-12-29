@@ -21,7 +21,7 @@
 | Cross-provider limit relay | Automatically relays tasks to fallback accounts or providers when a limit or throttle is hit. |
 | Context-limit window handoffs | Opens a fresh window and hands off work as context approaches its limit to keep long tasks moving. |
 | Herdr write-guard gateway | Blocks guarded writes by default to prevent accidental pane closure, input or shutdown. |
-| Exhaustion forecast & official status | Estimates time to exhaustion (or confirms a window lasts until reset) from recent burn rate, and polls public provider status pages to separate outages from local network issues. |
+| Exhaustion forecast & official status | Estimates time to exhaustion (or confirms a window lasts until reset) from the average usage of the last 24 hours and the current cycle, and polls public provider status pages to separate outages from local network issues. |
 
 ## Companion projects
 

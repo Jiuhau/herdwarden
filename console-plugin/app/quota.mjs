@@ -192,15 +192,23 @@ function roughWhen(at, now) {
   return at.toDateString() === tomorrow.toDateString() ? `明天 ${time}` : clockText(at, now);
 }
 
-export function formatForecast(forecast, now = new Date()) {
+/** 还有多久，取整和重置那一列一样，两边的天数能直接比。不到一天只到小时。 */
+function roughLeft(at, now) {
+  const text = formatResetRemaining(at, now).replace(/^剩 /, '');
+  return `${text.replace(/( 小时) \d+ 分$/, '$1')}后`;
+}
+
+/** key 是哪种额度：5 小时的速度按小时写，周和月的按天写。 */
+export function formatForecast(forecast, now = new Date(), key = 'five_hour') {
   if (!isObject(forecast)) return null;
-  const rate = typeof forecast.ratePerHour === 'number' && Number.isFinite(forecast.ratePerHour)
-    ? `约 ${forecast.ratePerHour}%/小时` : '';
+  const perHour = forecast.ratePerHour, daily = key !== 'five_hour';
+  const rate = typeof perHour === 'number' && Number.isFinite(perHour)
+    ? `平均${daily ? '每天' : '每小时'} ${Math.round(perHour * (daily ? 24 : 1) * 10) / 10}%` : '';
   if (forecast.state === 'lasts_until_reset') {
     return {
       text: '预计够用',
       tone: 'ok',
-      title: rate ? `按当前速率预计可撑到重置（${rate}）` : '预计可撑到重置',
+      title: rate ? `预计可撑到重置（${rate}）` : '预计可撑到重置',
     };
   }
   if (forecast.state === 'will_exhaust') {
@@ -209,17 +217,17 @@ export function formatForecast(forecast, now = new Date()) {
     if (!exhaustAt || exhaustAt <= now) {
       return {
         text: '即将用完',
+        short: '即将用完',
         tone: 'danger',
-        title: rate ? `按当前速率即将耗尽（${rate}）` : '按当前速率即将耗尽',
+        title: rate ? `即将耗尽（${rate}）` : '即将耗尽',
       };
     }
     const when = clockText(exhaustAt, now);
-    const left = formatResetRemaining(exhaustAt, now).replace(/^剩 /, '');
-    const details = [`剩 ${left}`, rate].filter(Boolean).join('，');
     return {
-      text: `${roughWhen(exhaustAt, now)} 用完`,
+      text: `${roughWhen(exhaustAt, now)} 用完（${roughLeft(exhaustAt, now)}）`,
+      short: roughWhen(exhaustAt, now),
       tone,
-      title: details ? `按当前速率约 ${when} 耗尽（${details}）` : `按当前速率约 ${when} 耗尽`,
+      title: `约 ${when} 耗尽${rate ? `（${rate}）` : ''}`,
     };
   }
   return null;
@@ -252,10 +260,10 @@ export function quotaView(agent, row, group, now = new Date()) {
   return { kind: 'cycles', cycles: details.map(([label, window]) => {
     const [percentText, percentValue, resetText] = windowInfo(window, now);
     const severity = percentValue === null ? 'normal' : percentValue <= 10 ? 'danger' : percentValue <= 20 ? 'warn' : 'normal';
-    const forecast = quota.status === 'ok' && percentValue !== null ? formatForecast(window.forecast, now) : null;
+    const forecast = quota.status === 'ok' && percentValue !== null ? formatForecast(window.forecast, now, window.key) : null;
     return {
       label, percentText, percentValue, resetText, severity,
-      ...(forecast ? { forecastText: forecast.text, forecastTone: forecast.tone, forecastTitle: forecast.title } : {}),
+      ...(forecast ? { forecastText: forecast.text, forecastShort: forecast.short, forecastTone: forecast.tone, forecastTitle: forecast.title } : {}),
     };
   }) };
 }
