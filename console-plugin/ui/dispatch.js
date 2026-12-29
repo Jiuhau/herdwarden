@@ -1,10 +1,12 @@
 // Dispatch page: how work is handed out, in the order it happens. Switching an account's permission goes through the registry's own command.
 'use strict';
 
-window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, apiPost, renderAgentIcon, topbar, isActive, openTask, askSchedule, askPrompt, board }) {
+window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, apiPost, renderAgentIcon, topbar, isActive, openTask, askSchedule, askPrompt, board, scroller }) {
   const $ = function (id) { return document.getElementById(id); };
   const view = $('view-dispatch');
-  const PERMISSION = [['auto', '自动'], ['named', '点名才用'], ['off', '停用']];
+  const PERMISSION = [['auto', '自动', 'AI 可自行选择'], ['named', '点名才用', '用户指定，或主窗单独设置看板授权'], ['off', '停用', '不派发']];
+  const GRADES = ['攻坚', '日常', '快手', '没定档'];
+  const SLOW_MS = 3000;
   const CATEGORIES = { dev: '开发', docs: '文档', reverse: '逆向', ui: '界面', memory: '内存', emulator: '模拟器', general: '一般', check: '检查', research: '调研', test: '测试', review: '审查', ops: '运维', bugfix: '修问题', frontend: '前端', routine: '日常', window: '窗口里直接聊' };
   const VENDORS = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity', kimi: 'Kimi' };
   const RECENT_SHOWN = 6;
@@ -15,10 +17,12 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   const LEVELS = [['hard', '难'], ['normal', '普通'], ['easy', '简单'], [null, '没填']];
   const BY_DIFFICULTY = 'outcome-by-difficulty'; // kept with the open rows: which way the table is split
   const COUNTS = ['dispatched', 'judged', 'pending', 'firstPass', 'reworked', 'failed', 'rounds', 'ability', 'abilityInferred', 'inferred'].concat(OTHERS.map(function (o) { return o[0]; }));
-  const state = { data: null, error: '', loading: false, busy: false, open: new Set() };
+  const state = { data: null, dispatchError: '', jobs: null, wake: null, ready: false, slow: false, loading: false, reloadAgain: false, loadPromise: null, saving: false, busy: false, open: new Set() };
+  let slowTimer = null;
+  let lastTopbarKey = null;
 
-  function section(title, note, body) {
-    return '<section class="dispatch-section"><h2>' + title + '</h2>' + (note ? '<p class="dispatch-note">' + note + '</p>' : '') + body + '</section>';
+  function section(title, note, body, part) {
+    return '<section class="dispatch-section"' + (part ? ' data-part="' + part + '"' : '') + '><h2>' + title + '</h2>' + (note ? '<p class="dispatch-note">' + note + '</p>' : '') + body + '</section>';
   }
 
   // 三步一眼看完：每步一句话，把关规则缩成短句。规则要和 src/selection.mjs 对得上。
@@ -42,7 +46,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     function card(n, title, body) {
       return '<div class="flow-step"><div class="flow-head"><span class="flow-num">' + n + '</span><strong>' + title + '</strong></div>' + body + '</div>';
     }
-    return '<section class="dispatch-section"><details class="dispatch-steps" data-fold="steps"' + (state.open.has('steps') ? ' open' : '') + '><summary><h2>一个活派给谁</h2></summary>' +
+    return '<section class="dispatch-section" data-part="steps"><details class="dispatch-steps" data-fold="steps"' + (state.open.has('steps') ? ' open' : '') + '><summary><h2>一个活派给谁</h2></summary>' +
       '<p class="dispatch-note">仅作说明，不发送给 AI。</p>' +
       '<div class="dispatch-flow">' +
         card(1, 'AI 选', '<p>主窗按提示词评估难度，再照看板选定账号、模型、档位并填写理由；用户当次点名时按指定执行。</p>') +
@@ -64,41 +68,140 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   // What applies right now; with custom hours the scheduler works it out.
   function modeOf(a) { return a.schedule ? a.mode : a.dispatch; }
 
-  function nowText(a) {
+  function nowParts(a) {
     const mode = a.mode || modeOf(a); // the list's permission also covers accounts held back until you agree
-    if (mode === 'off' || !a.canDispatch) return '<span class="muted">派活停用</span>';
-    if (a.available === null) return '<span class="muted">暂无法确认</span>';
-    if (!a.available) return '<span class="bad">无法派活：' + esc(a.blocked) + '</span>';
-    if (mode === 'named') return '<span class="warn">点名才用</span>';
-    if (a.needsConfirm) return '<span class="warn">今日需确认' + esc(a.confirmNote || '') + '</span>';
-    return a.hint && a.hint.skip ? '<span class="warn">先跳过</span>' : '<span class="good">可派活</span>';
-  }
-
-  // The list's own words: quota marks for an account that can be used, and why a reading is missing or old.
-  function marksOf(a) {
     const hint = a.available && a.hint || {};
-    return [hint.skip, hint.use_first, hint.caution, a.quotaText, a.schedule, a.notice]
-      .filter(Boolean).map(function (x) { return '<small>' + esc(x) + '</small>'; }).join('');
+    let kind = 'ok', mainText = '可派活', main = '<span class="good">可派活</span>';
+    if (mode === 'off' || !a.canDispatch) {
+      kind = 'off'; mainText = '派活停用'; main = '<span class="muted">派活停用</span>';
+    } else if (a.available === null) {
+      kind = 'unknown'; mainText = '暂无法确认'; main = '<span class="muted">暂无法确认</span>';
+    } else if (!a.available) {
+      kind = 'blocked'; mainText = '无法派活：' + a.blocked; main = '<span class="bad">无法派活：' + esc(a.blocked) + '</span>';
+    } else if (mode === 'named') {
+      kind = 'named'; mainText = '点名才用'; main = '<span class="warn">点名才用</span>';
+    } else if (a.needsConfirm) {
+      kind = 'confirm'; mainText = '今日需确认'; main = '<span class="warn">今日需确认</span>';
+    } else if (a.hint && a.hint.skip) {
+      kind = 'skip'; mainText = '先跳过'; main = '<span class="warn">先跳过</span>';
+    }
+
+    // 行内只放状态词和最多一个短标签，完整原因放在悬停和展开详情里
+    let tag = '', tagCls = 'muted';
+    if (kind !== 'blocked') {
+      if (kind === 'named' && hint.skip) { tag = '先跳过'; tagCls = 'warn'; }
+      else if (kind === 'ok' && hint.use_first) { tag = '优先用'; tagCls = 'good'; }
+      else if ((kind === 'ok' || kind === 'confirm') && hint.caution) { tag = '余额低'; tagCls = 'warn'; }
+      else if (a.schedule) { tag = '已设时段'; tagCls = 'muted'; }
+      else if (a.quotaText && /太旧|过期/.test(a.quotaText)) { tag = '读数过期'; tagCls = 'warn'; }
+      else if (a.quotaText && /读不到/.test(a.quotaText)) { tag = '读不到额度'; tagCls = 'muted'; }
+      else if (a.notice) { tag = '待确认'; tagCls = 'warn'; }
+    }
+
+    const details = [];
+    if (kind === 'blocked' && a.blocked) details.push('无法派活：' + a.blocked);
+    if (kind === 'confirm' && a.confirmNote) details.push(a.confirmNote);
+    [hint.skip, hint.use_first, hint.caution, a.quotaText, a.schedule, a.notice].filter(Boolean).forEach(function (x) {
+      details.push(x);
+    });
+    const title = (kind === 'blocked' ? [mainText].concat(details.slice(1)) : [mainText].concat(details)).join('\n');
+    return {
+      html: main + (tag ? '<span class="acct-sep">·</span><span class="acct-tag ' + tagCls + '">' + esc(tag) + '</span>' : ''),
+      title: title,
+      details: details
+    };
   }
 
-  function modelsOf(a) {
+  function quotaCls(left) {
+    if (left == null) return 'muted';
+    if (left <= 10) return 'bad';
+    if (left <= 25) return 'warn';
+    return '';
+  }
+
+  function quotaCell(w) {
+    if (!w) return '<span class="acct-q empty" aria-hidden="true"></span>';
+    const pct = w.left == null ? '未知' : Math.floor(w.left) + '%';
+    const cls = quotaCls(w.left);
+    return '<span class="acct-q"><span class="acct-q-label">' + esc(w.label) + '</span><span class="acct-q-val' + (cls ? ' ' + cls : '') + '">' + esc(pct) + '</span></span>';
+  }
+
+  function quotaHtml(a) {
+    const list = a.quota || [];
+    if (!list.length) {
+      const short = a.quotaText && /不提供/.test(a.quotaText) ? '不提供额度'
+        : a.quotaText && /读不到/.test(a.quotaText) ? '读不到额度'
+          : a.quotaText ? '读数未知' : '—';
+      return '<span class="acct-q-none muted">' + esc(short) + '</span>';
+    }
+    const isShort = function (w) { return /小时|5h/i.test(w.label); };
+    const isLong = function (w) { return /周|月|week|month/i.test(w.label); };
+    if (list.length <= 2 && list.every(function (w) { return isShort(w) || isLong(w); })) {
+      const left = list.find(isShort) || null;
+      const right = list.find(isLong) || null;
+      if (left !== right && (!left || !right || list.length === 2)) {
+        return quotaCell(left) + quotaCell(right);
+      }
+    }
+    return list.map(quotaCell).join('');
+  }
+
+  function modelsDetail(a) {
+    if (!a.canDispatch) return '';
     const list = (a.models || []).filter(function (m) { return m.grade; });
-    return !a.canDispatch || !list.length ? '' : '<div class="muted">' + list.map(function (m) { return esc(m.model + '·' + m.grade); }).join('、') + '</div>';
+    if (!list.length) return '';
+    const groups = new Map();
+    list.forEach(function (m) {
+      if (!groups.has(m.grade)) groups.set(m.grade, []);
+      groups.get(m.grade).push(m.model);
+    });
+    const order = GRADES.concat(Array.from(groups.keys()).filter(function (g) { return GRADES.indexOf(g) < 0; }));
+    const rows = order.filter(function (g) { return groups.has(g); }).map(function (g) {
+      return '<div class="acct-grade-row"><span class="acct-grade-name">' + esc(g) + '</span>' +
+        '<div class="meta-chips">' + groups.get(g).map(function (model) {
+          return '<span class="meta-chip model">' + esc(model) + '</span>';
+        }).join('') + '</div></div>';
+    });
+    return rows.length ? '<div class="acct-models">' + rows.join('') + '</div>' : '';
+  }
+
+  function scheduleTip(a) {
+    if (a.schedule) return '通过 AI 设定时段。当前：' + a.schedule + '，点击可修改';
+    if (a.lastSchedule) return '通过 AI 设定时段。有历史设置时先恢复，再点一次可修改';
+    return '通过 AI 设定时段';
   }
 
   function accounts(d) {
-    return section('账号派活状态', '自动：AI 可自行选择。点名才用：用户指定或主窗单独设置看板授权。停用：不派发。自定义：通过 AI 设定时段。有历史设置时先恢复，再点一次可修改。',
+    return section('账号派活状态', '',
       '<div class="dispatch-accounts">' + d.accounts.map(function (a) {
         const tag = a.label !== a.vendor ? a.command || a.label : '';
-        return '<div class="dispatch-account">' + renderAgentIcon({ tool: a.client, name: a.vendor }) +
-          '<div class="who"><strong>' + esc(a.vendor) + '</strong>' + (tag ? ' <span class="agent-account">' + esc(tag) + '</span>' : '') + '</div>' +
-          '<div class="left">' + a.quota.map(function (w) { return esc(w.label) + ' ' + (w.left == null ? '未知' : Math.floor(w.left) + '%'); }).join(' · ') + modelsOf(a) + '</div>' +
-          '<div class="now">' + nowText(a) + marksOf(a) + '</div>' +
-          (a.canDispatch ? '<div class="access-dispatch" role="group" aria-label="' + esc(a.vendor + ' ' + tag) + ' 的派活权限">' + PERMISSION.map(function (p) {
-            const on = !a.schedule && a.dispatch === p[0];
-            return '<button type="button" class="seg-btn' + (on ? ' active' : '') + '" data-permission="' + p[0] + '" data-account="' + esc(a.id) + '" aria-pressed="' + on + '"' + (state.busy ? ' disabled' : '') + '>' + p[1] + '</button>';
-          }).join('') + '<button type="button" class="seg-btn' + (a.schedule ? ' active' : '') + '" data-schedule="' + esc(a.id) + '" aria-pressed="' + !!a.schedule + '"' + (state.busy ? ' disabled' : '') + '>自定义</button></div>' : '<div class="muted no-entry">无派活入口</div>') + '</div>';
-      }).join('') + '</div>');
+        const fullName = a.vendor + (tag ? ' ' + tag : '');
+        const key = 'acct-' + a.id;
+        const open = state.open.has(key);
+        const now = nowParts(a);
+        const models = modelsDetail(a);
+        const detailLines = now.details.map(function (line) { return '<div class="acct-reason">' + esc(line) + '</div>'; }).join('');
+        const detailHtml = open
+          ? '<div class="dispatch-account-detail">' + models +
+            (detailLines ? '<div class="acct-reasons">' + detailLines + '</div>' : '') +
+            (!models && !detailLines ? '<div class="acct-reason muted">无额外说明</div>' : '') +
+          '</div>'
+          : '';
+        return '<div class="dispatch-account' + (open ? ' expanded' : '') + '" data-acct="' + esc(a.id) + '">' +
+          '<div class="dispatch-account-row" data-acct-toggle="' + esc(a.id) + '">' +
+            renderAgentIcon({ tool: a.client, name: a.vendor }) +
+            '<div class="who" title="' + esc(fullName) + '"><strong>' + esc(a.vendor) + '</strong>' + (tag ? ' <span class="agent-account">' + esc(tag) + '</span>' : '') + '</div>' +
+            '<div class="left"' + (a.quotaText ? ' title="' + esc(a.quotaText) + '"' : '') + '>' + quotaHtml(a) + '</div>' +
+            '<div class="now"' + (now.title ? ' title="' + esc(now.title) + '"' : '') + '>' + now.html + '</div>' +
+            (a.canDispatch ? '<div class="access-dispatch" role="group" aria-label="' + esc(fullName) + ' 的派活权限">' + PERMISSION.map(function (p) {
+              const on = !a.schedule && a.dispatch === p[0];
+              return '<button type="button" class="seg-btn' + (on ? ' active' : '') + '" data-permission="' + p[0] + '" data-account="' + esc(a.id) + '" title="' + esc(p[2]) + '" aria-pressed="' + on + '"' + (state.busy ? ' disabled' : '') + '>' + p[1] + '</button>';
+            }).join('') + '<button type="button" class="seg-btn' + (a.schedule ? ' active' : '') + '" data-schedule="' + esc(a.id) + '" title="' + esc(scheduleTip(a)) + '" aria-pressed="' + !!a.schedule + '"' + (state.busy ? ' disabled' : '') + '>自定义</button></div>' : '<div class="muted no-entry">无派活入口</div>') +
+            '<button type="button" class="acct-arrow" data-acct-toggle="' + esc(a.id) + '" aria-expanded="' + open + '" aria-label="' + esc((open ? '收起 ' : '展开 ') + fullName + ' 详情') + '">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>' +
+            '</button>' +
+          '</div>' + detailHtml + '</div>';
+      }).join('') + '</div>', 'accounts');
   }
 
   function prompts(d) {
@@ -107,11 +210,11 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
         const key = 'prompt-' + i;
         return '<details class="dispatch-prompt" data-fold="' + key + '"' + (state.open.has(key) ? ' open' : '') + '><summary><strong>' + esc(p.title) + '</strong><span>' + esc(p.error || p.when) + '</span><button type="button" class="btn btn-sm btn-secondary" data-edit-prompt="' + esc(p.id) + '">让 AI 修改</button></summary>' +
           (p.text ? '<pre>' + esc(p.text) + '</pre>' : '') + '<p class="dispatch-note">文件：' + esc(p.path) + '</p></details>';
-      }).join(''));
+      }).join(''), 'prompts');
   }
 
   function recent(d) {
-    if (!d.recent.length) return section('最近派的活', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>');
+    if (!d.recent.length) return section('最近派的活', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>', 'recent');
     const all = state.open.has('recent');
     return section('最近派的活', '点击条目查看详情。',
       '<div class="dispatch-recent">' + d.recent.slice(0, all ? d.recent.length : RECENT_SHOWN).map(function (t) {
@@ -120,7 +223,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
           '<span class="pick">' + esc([accountName(d, t.account), t.model, t.effort].filter(Boolean).join(' · ')) + '</span>' +
           (t.byUser ? '<span>AI 标注用户点名：“' + esc(t.quote || '') + '”</span>' : '<span>AI 选择</span>') +
           '<span>理由：' + esc(t.reason || '未填写') + '</span></button>';
-      }).join('') + '</div>' + (d.recent.length > RECENT_SHOWN && !all ? '<button type="button" class="more-btn" data-show-all="recent">展开其余 ' + (d.recent.length - RECENT_SHOWN) + ' 条</button>' : ''));
+      }).join('') + '</div>' + (d.recent.length > RECENT_SHOWN && !all ? '<button type="button" class="more-btn" data-show-all="recent">展开其余 ' + (d.recent.length - RECENT_SHOWN) + ' 条</button>' : ''), 'recent');
   }
 
   function accountName(d, id) {
@@ -167,7 +270,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
 
   function refusals(d) {
     const models = byModel(d.refusals);
-    if (!models.length) return section('谁拒绝过什么', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>');
+    if (!models.length) return section('谁拒绝过什么', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>', 'refusals');
     const whole = sum(models, 'refused');
     const partial = sum(models, 'partial');
     const chat = sum(models, 'inWindow');
@@ -180,7 +283,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       '<div class="refusal-board"><div class="refusal-row head"><span class="name">模型</span><span>安排</span><span>拒绝</span><span></span><span>占比</span><span>窗口里拒绝</span></div>' + clients.map(function (c) {
         return '<div class="refusal-client">' + renderAgentIcon({ tool: c.client, name: c.client }) + '<strong>' + esc(VENDORS[c.client] || c.client) + '</strong><span class="muted">安排 ' + c.sent + ' 次，拒绝 ' + (c.refused + c.partial) + ' 次' + (c.sent ? '，占 ' + share(c) : '') + '</span></div>' +
           c.list.map(function (m) { return refusalRow(d, m); }).join('');
-      }).join('') + '</div>');
+      }).join('') + '</div>', 'refusals');
   }
 
   // ---- work that was not done well enough ----
@@ -287,7 +390,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   function outcomes(d) {
     const o = d.outcomes;
     const title = '模型任务未完成统计';
-    const plainNote = function (text) { return section(title, '', '<p class="dispatch-note">' + text + '</p>'); };
+    const plainNote = function (text) { return section(title, '', '<p class="dispatch-note">' + text + '</p>', 'outcomes'); };
     if (d.error && (!o || o.state !== 'ok')) return plainNote('暂时无法读取。');
     if (!o || o.state === 'old') return plainNote('重启调度程序后生成数据。');
     if (o.state !== 'ok') return plainNote('读取失败：' + esc(o.error));
@@ -311,7 +414,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       clients.map(function (c) {
         return '<div class="refusal-client">' + renderAgentIcon({ tool: c.client, name: c.client }) + '<strong>' + esc(VENDORS[c.client] || c.client) + '</strong><span class="muted">派了 ' + c.sent + ' 次，能力不够 ' + c.ability + ' 次' + (c.judged ? '，占 ' + rateOf(c) + '%' : '') + (rounds ? '，返工 ' + c.rounds + ' 轮' : '') + '</span></div>' +
           c.list.map(function (m) { return levelRow(o, m, rounds); }).join('');
-      }).join('') + '</div>');
+      }).join('') + '</div>', 'outcomes');
   }
 
   const reasons = {
@@ -325,8 +428,8 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     return row.lastStatus ? esc((row.lastAt ? new Date(row.lastAt).toLocaleString() + ' · ' : '') +
       (reasons[row.lastStatus] || row.lastStatus)) : '尚未运行';
   }
-  function timers() {
-    if (!state.jobs) return section('定时任务', '调度未连接或版本过旧。', '');
+  function timersPart() {
+    if (!state.jobs) return section('定时任务', '调度未连接或版本过旧。', '', 'timers');
     const button = (action, text) => '<button type="button" class="seg-btn" data-cron="' + action + '">' + text + '</button>';
     const jobs = state.jobs.map(row => '<div class="timer-row" data-job="' + esc(row.id) + '"><strong>' + esc(row.name) +
       '</strong><code>' + esc(row.expr) + '</code><span>' + esc(row.category) + ' · ' +
@@ -342,15 +445,18 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       '<option value="normal">普通</option><option value="hard">难</option></select>' +
       '<input name="cwd" required placeholder="工作目录绝对路径"><textarea name="prompt" required placeholder="任务正文"></textarea>' +
       '<button class="seg-btn" type="submit">保存</button><button type="reset" class="seg-btn">清空</button></form></details>';
-    const cron = section('定时任务', '按本机时间填写五段 Cron（分、时、日、月、周，如 0 8 * * 1-5 表示工作日 8:00）。新增后自动启用，试跑会实际派活。', jobs + form);
+    return section('定时任务', '按本机时间填写五段 Cron（分、时、日、月、周，如 0 8 * * 1-5 表示工作日 8:00）。新增后自动启用，试跑会实际派活。', '<div class="timer-jobs">' + jobs + '</div>' + form, 'timers');
+  }
+
+  function wakeupPart() {
     const wake = state.wake;
-    if (!wake) return cron;
+    if (!wake) return '<div data-part="wakeup" hidden></div>';
     const controls = '<label><input type="checkbox" data-wake="global"' + (wake.enabled ? ' checked' : '') + '> 开启轻唤醒</label>' +
       wake.accounts.map(a => '<div class="timer-row" data-wake-id="' + esc(a.account) + '"><label><input data-wake="set" type="checkbox"' +
         (a.enabled ? ' checked' : '') + '> ' + esc(a.account) + '</label> 每天 <input type="time" data-wake="time" value="' + esc(a.time) + '">' +
         '<button class="seg-btn" data-cron="wake"' + (wake.enabled && a.enabled ? '' : ' disabled') + '>立即试跑</button>' +
         '<span class="muted">' + last(a) + (a.sentAt ? ' · 上次发送 ' + esc(new Date(a.sentAt).toLocaleString()) : '') + '</span></div>').join('');
-    return cron + section('额度窗口轻唤醒（默认关闭）', '可能消耗额度，并引起服务商对请求频率或自动化行为的关注，请自行决定。仅对已勾选且允许自动派活的账号生效；已有 5 小时倒计时或读数不明时跳过，发送后冷却 5 小时。', controls);
+    return section('额度窗口轻唤醒（默认关闭）', '可能消耗额度，并引起服务商对请求频率或自动化行为的关注，请自行决定。仅对已勾选且允许自动派活的账号生效；已有 5 小时倒计时或读数不明时跳过，发送后冷却 5 小时。', controls, 'wakeup');
   }
 
   async function changeTimer(route, body) {
@@ -370,7 +476,6 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       try {
         if (refresh) {
           await loadTimers();
-          view.__html = null;
           render();
         }
       } finally {
@@ -412,27 +517,135 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     return changeTimer('cron', { action, id });
   }
 
-  function html(d) {
-    return (d.error ? '<div class="alert-box visible warn" role="status"><span>' + esc(d.error) + '。仍可查看规则和提示词。</span></div>' : '') +
-      '<div id="board-host"></div>' + steps(d) + accounts(d) + prompts(d) + recent(d) + refusals(d) + outcomes(d) + timers();
+  function partList(d) {
+    const alertHtml = state.dispatchError
+      ? '<div class="alert-box visible" data-part="dispatch-error" role="alert"><span>' + esc(state.dispatchError) + '</span></div>'
+      : d && d.error
+        ? '<div class="alert-box visible warn" data-part="dispatch-error" role="status"><span>' + esc(d.error) + '。仍可查看规则和提示词。</span></div>'
+        : '<div data-part="dispatch-error" hidden></div>';
+    const list = [
+      { key: 'dispatch-error', html: alertHtml },
+      { key: 'board', html: '<div id="board-host" data-part="board"></div>' }
+    ];
+    if (d) {
+      list.push(
+        { key: 'steps', html: steps(d) },
+        { key: 'accounts', html: accounts(d) },
+        { key: 'prompts', html: prompts(d) },
+        { key: 'recent', html: recent(d) },
+        { key: 'refusals', html: refusals(d) },
+        { key: 'outcomes', html: outcomes(d) }
+      );
+    }
+    list.push(
+      { key: 'timers', html: timersPart() },
+      { key: 'wakeup', html: wakeupPart() }
+    );
+    return list;
   }
 
-  function renderTopbar() {
-    topbar.set({
-      pill: { tone: state.error ? 'stale' : !state.data ? 'loading' : '', text: state.error ? '读取失败' : !state.data ? '正在读取…' : state.data.accounts.filter(function (a) { return a.autoPick; }).length + ' 个账号可自动派活' },
+  function html(d) {
+    return partList(d).map(function (p) { return p.html; }).join('');
+  }
+
+  function topbarSpec() {
+    let pill = null;
+    if (state.ready) {
+      pill = state.dispatchError
+        ? { tone: 'stale', text: '读取失败' }
+        : { tone: '', text: (state.data ? state.data.accounts.filter(function (a) { return a.autoPick; }).length : 0) + ' 个账号可自动派活' };
+    }
+    return {
+      pill: pill,
       actions: '<button type="button" class="btn btn-secondary" id="topRefreshDispatchBtn" title="快捷键 F5"><span>刷新</span></button>'
-    });
+    };
+  }
+
+  function renderTopbar(force) {
+    if (!isActive()) return;
+    const spec = topbarSpec();
+    const key = JSON.stringify(spec);
+    if (!force && lastTopbarKey === key) return;
+    lastTopbarKey = key;
+    topbar.set(spec);
+  }
+
+  function clearSlowTimer() {
+    if (slowTimer) { clearTimeout(slowTimer); slowTimer = null; }
+  }
+
+  function armSlowTimer() {
+    if (slowTimer || state.ready || !isActive() || typeof setTimeout !== 'function') return;
+    slowTimer = setTimeout(function () {
+      slowTimer = null;
+      if (!state.ready && isActive()) {
+        state.slow = true;
+        render();
+      }
+    }, SLOW_MS);
+  }
+
+  function canPatch(parts) {
+    if (!view.__parts || typeof view.querySelector !== 'function') return false;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return false;
+    if (view.__parts.size !== parts.length) return false;
+    return parts.every(function (p) { return view.__parts.has(p.key); });
+  }
+
+  function patchPart(key, nextHtml) {
+    const target = view.querySelector('[data-part="' + key + '"]');
+    if (!target || typeof target.replaceWith !== 'function') return false;
+    const holder = document.createElement('div');
+    holder.innerHTML = nextHtml;
+    const nextEl = holder.firstElementChild;
+    if (!nextEl) return false;
+    if (key === 'timers') {
+      const oldJobs = target.querySelector && target.querySelector('.timer-jobs');
+      const newJobs = nextEl.querySelector && nextEl.querySelector('.timer-jobs');
+      if (oldJobs && newJobs) {
+        if (oldJobs.innerHTML !== newJobs.innerHTML) oldJobs.innerHTML = newJobs.innerHTML;
+        return true;
+      }
+    }
+    target.replaceWith(nextEl);
+    return true;
   }
 
   function render() {
     if (board && board.state && board.state.dragging) return; // 手里正拖着，整页也先不重画，拖完会补
-    const next = state.error ? '<div class="alert-box visible" role="alert"><span>' + esc(state.error) + '</span></div>' : state.data ? html(state.data) : '<div class="empty-state"><h3>正在读取…</h3></div>';
-    if (view.__html !== next) {
-      view.innerHTML = next;
-      view.__html = next;
+    if (!state.ready) {
+      const waiting = state.slow ? '<div class="empty-state"><h3>正在读取…</h3></div>' : '';
+      if (view.__html !== waiting) {
+        view.innerHTML = waiting;
+        view.__html = waiting;
+        view.__parts = null;
+      }
+      if (isActive()) renderTopbar();
+      return;
     }
-    // 看板自己管自己那块：整页重画后把它接回去，正在拖、正在填的不受影响
-    if (board) { const host = view.querySelector && view.querySelector('#board-host'); if (host) board.bind(host); }
+    const parts = partList(state.data);
+    const next = parts.map(function (p) { return p.html; }).join('');
+    if (view.__html !== next) {
+      const box = scroller && scroller();
+      const scrollTop = box ? box.scrollTop : null;
+      let patched = false;
+      if (canPatch(parts)) {
+        patched = true;
+        for (const part of parts) {
+          if (part.key === 'board') continue;
+          if (view.__parts.get(part.key) === part.html) continue;
+          if (!patchPart(part.key, part.html)) { patched = false; break; }
+        }
+      }
+      if (!patched) {
+        view.innerHTML = next;
+        // 看板自己管自己那块：整页重画后把它接回去，正在拖、正在填的不受影响
+        if (board) { const host = view.querySelector && view.querySelector('#board-host'); if (host) board.bind(host); }
+      }
+      view.__html = next;
+      view.__parts = new Map(parts.map(function (p) { return [p.key, p.html]; }));
+      if (scrollTop !== null && box.scrollTop !== scrollTop) box.scrollTop = scrollTop;
+    }
     if (isActive()) renderTopbar();
   }
 
@@ -442,20 +655,67 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     state.wake = Array.isArray(wake.value?.accounts) ? wake.value : null;
   }
 
-  async function load() {
-    if (state.loading) return;
-    state.loading = true;
-    render();
+  async function loadDispatch() {
     try {
-      state.data = await apiGet('/api/dispatch');
-      if (!state.saving) await loadTimers();
-      state.error = '';
+      const next = await apiGet('/api/dispatch');
+      if (!next || !Array.isArray(next.accounts)) throw new Error('bad dispatch response');
+      state.data = next;
+      state.dispatchError = '';
     } catch (_) {
-      state.error = '读取派活数据失败，请刷新重试。';
+      state.dispatchError = '读取派活数据失败，请刷新重试。';
     }
-    state.loading = false;
+  }
+
+  function load(options) {
+    const opts = options || {};
+    if (!state.ready && !opts.quiet) armSlowTimer();
+    if (state.loading) {
+      if (opts.force || (!opts.quiet && state.ready)) state.reloadAgain = true;
+      return state.loadPromise;
+    }
+    state.loading = true;
+    state.loadPromise = (async function () {
+      try {
+        await Promise.allSettled([
+          loadDispatch(),
+          state.saving ? Promise.resolve() : loadTimers(),
+          board ? board.load() : Promise.resolve()
+        ]);
+        state.ready = true;
+        state.slow = false;
+        clearSlowTimer();
+        render();
+      } finally {
+        state.loading = false;
+        state.loadPromise = null;
+        if (state.reloadAgain) {
+          state.reloadAgain = false;
+          await load({ quiet: true });
+        }
+      }
+    })();
+    return state.loadPromise;
+  }
+
+  function prefetch() {
+    if (state.ready || state.loading) return state.loadPromise;
+    return load({ quiet: true });
+  }
+
+  function enter() {
+    if (!state.ready) {
+      armSlowTimer();
+      render();
+      return load();
+    }
     render();
-    if (board) await board.load();
+    if (isActive()) renderTopbar(true);
+    if (board && board.fit) board.fit();
+    return load({ quiet: true });
+  }
+
+  function leave() {
+    clearSlowTimer();
   }
 
   async function setPermission(button) {
@@ -471,7 +731,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       showToast(err.message || '修改失败');
     }
     state.busy = false;
-    await load();
+    await load({ force: true });
   }
 
   // 切走过又点回「自定义」：直接恢复上次的规则，不用再跟 AI 聊；已经是自定义时再点才打开修改
@@ -485,7 +745,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       showToast(err.message || '恢复失败');
     }
     state.busy = false;
-    await load();
+    await load({ force: true });
   }
 
   view.addEventListener('click', function (e) {
@@ -504,6 +764,14 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       const a = state.data.accounts.find(function (x) { return x.id === custom.getAttribute('data-schedule'); });
       if (!a.schedule && a.lastSchedule && !state.busy) return restoreSchedule(a);
       return askSchedule(a.id, accountName(state.data, a.id), a.schedule || '一直是「' + PERMISSION.find(function (p) { return p[0] === a.dispatch; })[1] + '」');
+    }
+    if (e.target.closest('.access-dispatch')) return;
+    const acctToggle = e.target.closest('[data-acct-toggle]');
+    if (acctToggle) {
+      const key = 'acct-' + acctToggle.getAttribute('data-acct-toggle');
+      if (!state.open.delete(key)) state.open.add(key);
+      render();
+      return;
     }
     const task = e.target.closest('[data-open-task]');
     if (task) return openTask(task.getAttribute('data-open-task'));
@@ -536,13 +804,14 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
 
   if (board) board.onRest = render;
 
-  return { load: load, render: render, renderTopbar: renderTopbar, html: html, open: function (key) { state.open.add(key); } };
+  return { load: load, prefetch: prefetch, enter: enter, leave: leave, render: render, renderTopbar: renderTopbar, html: html, open: function (key) { state.open.add(key); } };
 };
 
 (window.HerdrPages = window.HerdrPages || {}).dispatch = (function (host) {
   const board = window.createBoardView({ esc: host.esc, showToast: host.showToast, apiGet: host.apiGet, apiPost: host.apiPost, scroller: host.scroller, dialog: host.dialog });
   const view = window.createDispatchView({
     board: board,
+    scroller: host.scroller,
     esc: host.esc, formatClock: host.formatClock, showToast: host.showToast, apiGet: host.apiGet, apiPost: host.apiPost,
     renderAgentIcon: host.renderAgentIcon, topbar: host.topbar, isActive: function () { return host.isActive('dispatch'); },
     askSchedule: function (id, name, now) {
@@ -558,14 +827,16 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     openTask: host.openTask
   });
   return {
+    prefetch: view.prefetch,
     pages: {
       dispatch: {
-        topbar: view.renderTopbar,
-        topbarClick: function (e) { if (e.target.closest('#topRefreshDispatchBtn')) view.load(); },
-        enter: view.load,
-        refresh: view.load
+        topbar: function () { view.renderTopbar(true); },
+        topbarClick: function (e) { if (e.target.closest('#topRefreshDispatchBtn')) view.load({ force: true }); },
+        enter: view.enter,
+        leave: view.leave,
+        refresh: function () { return view.load({ force: true }); }
       }
     },
-    onFocus: function () { if (host.isActive('dispatch')) view.load(); }
+    onFocus: function () { if (host.isActive('dispatch')) view.load({ quiet: true }); }
   };
 });

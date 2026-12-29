@@ -145,3 +145,36 @@ test('窗口告知的两个按钮走本插件的接口', async () => {
   assert.deepEqual(ask('jump'), ['/api/plugins/herdwarden/data/focus-window', { paneId: 'w1:p2' }]);
   assert.deepEqual(ask('dismiss'), ['/api/plugins/herdwarden/data/notices/dismiss', { id: 'abc' }]);
 });
+
+test('插件启动后在额度读完后才后台预读派活数据、定时任务和看板', async () => {
+  let releaseState;
+  const order = [];
+  const elements = {}, seen = { page: 'status' };
+  const element = () => ({ listeners: {}, innerHTML: '', style: {}, children: [], addEventListener(type, fn) { this.listeners[type] = fn; }, classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => null, querySelectorAll: () => [] });
+  const document = { hidden: false, addEventListener() {}, querySelector: () => null, getElementById: (id) => elements[id] ??= element() };
+  const data = {
+    get: async (path) => {
+      const key = path.split('?')[0];
+      order.push(key);
+      if (key === 'state') return new Promise((r) => { releaseState = () => r(EMPTY.state); });
+      if (key === 'dispatch') return { accounts: [], prompts: [], recent: [], refusals: [] };
+      if (key === 'cron') return [];
+      if (key === 'wakeup') return { enabled: false, accounts: [] };
+      if (key === 'board') return { ok: true, lanes: [{ id: 'other', name: '其余', note: '' }], global: { lanes: {} }, windows: {}, rev: 'r1', pool: [], defaults: {}, advice: {}, live: {} };
+      return EMPTY[key] ?? { ok: true };
+    },
+    post: async () => ({ ok: true })
+  };
+  const host = fakeHost({ view: (id) => document.getElementById('view-' + id), data }, seen);
+  const window = { addEventListener() {}, matchMedia: () => ({ matches: false }), Console: { register(id, factory) { window.made = factory(host); } } };
+  const context = { console, document, window, crypto, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0 };
+  for (const name of SCRIPTS) runInNewContext(readUi(name), context);
+  window.made.init();
+  window.made.start();
+  await settle();
+  assert.deepEqual(order.filter((x) => ['state', 'dispatch', 'cron', 'wakeup', 'board'].includes(x)), ['state']);
+  releaseState();
+  await settle();
+  const after = order.filter((x) => ['dispatch', 'cron', 'wakeup', 'board'].includes(x));
+  assert.ok(after.includes('dispatch') && after.includes('cron') && after.includes('wakeup') && after.includes('board'));
+});

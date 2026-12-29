@@ -359,7 +359,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
 
   function html() {
     if (state.error) return '<section class="dispatch-section"><h2>派活看板</h2><div class="alert-box visible" role="alert"><span>' + esc(state.error) + '</span></div></section>';
-    if (!state.data || !state.doc) return '<section class="dispatch-section"><h2>派活看板</h2><p class="dispatch-note">正在读取…</p></section>';
+    if (!state.data || !state.doc) return '';
     const id = tab(), warn = function (text) { return '<div class="alert-box visible warn" role="status"><span>' + text + '</span></div>'; };
     return '<section class="dispatch-section board">' + top() + ((state.data.problems || []).length ? warn(esc(state.data.problems.join('；'))) : '') +
       (state.data.error ? warn('无法读取调度数据：' + esc(state.data.error) + '。顺序修改仍可保存。') : '') + tabs() +
@@ -400,6 +400,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
   }
   /** 横着放得下就横着，放不下竖着；窄了「可用的 AI」吸到底部；设置框贴着节点。 */
   function fit() {
+    if (!host) return;
     const board = host.querySelector('.board'), chart = host.querySelector('.flow');
     if (!board || !chart || !host.clientWidth) return;
     board.classList.toggle('docked', host.clientWidth < DOCK);
@@ -558,7 +559,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     render();
   }
 
-  const api = { bind: bind, load: load, render: render, html: html, state: state,
+  const api = { bind: bind, load: load, render: render, fit: fit, html: html, state: state,
     onRest: function () {}, // 拖完了叫一声，外面那页把拖的时候攒下的重画补上
     // 只给测试：换掉数据直接看画出来什么；直接做一次改动，看落下来的那一份
     set: function (data) { state.data = data; state.doc = { lanes: data.lanes, global: data.global, windows: data.windows }; state.rev = data.rev || ''; },
