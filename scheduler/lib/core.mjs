@@ -71,7 +71,7 @@ export class Scheduler {
   #ready = false;
   #buffer = [];
   #retryTimers = new Map();
-  #blocked = new Set(); #bad = null;
+  #blocked = new Set(); #bad = null; #reloadSince = 0; #reloadAccounts = []; #reloading = false; #reloadTimer = null;
   #locks = new Map(); #timer = null; #scan = null; #restarts = []; #closing = false; #release = new Map(); #terminal = new Map(); #touched = new Map(); #empty = new Map(); #idle = new Map(); #pumping = Promise.resolve();
   #lineTimer = null; #memoryTimer = null; #lowMemory = null; #patrol = null; #sampling = null; #late = new Map(); #peeked = new Map(); #over = new Map(); #doubts = new Map(); #doubted = new Set(); #cleanAt = new Map();
   #commands = new Map();
@@ -205,7 +205,19 @@ export class Scheduler {
     const plan = compare(this.settings, this.engine.manifest, this.accounts.usable(data), data, this.env);
     this.#blocked = new Set(plan.bad.length || plan.reasons.length ? this.engine.accounts.map(a => a.id) : plan.changed);
     this.#bad = plan.bad.length ? brief(plan.bad.join('；'), 160) : null; // 自检没过的原因
+    if (!plan.bad.length && !plan.reasons.length && plan.changed.length) {
+      if (!this.#reloadSince) this.#reloadSince = this.now();
+      this.#reloadAccounts = [...plan.changed];
+    } else {
+      this.#reloadSince = 0;
+      this.#reloadAccounts = [];
+    }
     return { ...plan, affected: this.store.openRuns().map(r => r.task) };
+  }
+  #reloadDraining() {
+    if (!this.#reloadSince || !this.#reloadAccounts.length) return false;
+    const delay = this.settings.reloadDrainDelayMs ?? 300_000;
+    return delay >= 0 && this.now() - this.#reloadSince >= delay;
   }
   // 名单里有、后台现在却派不了的原因。换底座和账号新不新是两回事，分开说
   #unloaded = (id) => !this.engine ? null
@@ -229,10 +241,10 @@ export class Scheduler {
       throw new Rejected('BUSY', '仍在对账或提交操作，请稍后再停');
     if (!detach && !force && (open.length || this.store.get('SELECT 1 FROM runs WHERE retry_at IS NOT NULL'))) throw new Rejected('BUSY', `还有 ${open.length} 个任务在跑，确认要停请加 force`);
     this.#closing = true;
-    clearInterval(this.#timer); clearInterval(this.#scan); clearInterval(this.#lineTimer); clearInterval(this.#memoryTimer); this.#patrol?.stop();
+    clearInterval(this.#timer); clearInterval(this.#scan); clearInterval(this.#lineTimer); clearInterval(this.#memoryTimer); clearTimeout(this.#reloadTimer); this.#reloadTimer = null; this.#patrol?.stop();
     for (const t of this.#release.values()) clearTimeout(t);
     for (const t of this.#retryTimers.values()) clearTimeout(t);
-    while (this.#ticking || this.#reviving) await sleep(25);
+    while (this.#ticking || this.#reviving || this.#reloading) await sleep(25);
     await Promise.allSettled(this.schedules.wake.active.values());
     await this.#sampling;
     await this.#pumping;
@@ -648,12 +660,28 @@ export class Scheduler {
     return this.#pumping = this.#pumping.then(async () => {
       if (!this.#ready || this.#closing || !this.engine?.up) return;
       try { this.accounts.registry(); } catch {} // 总登记现在读不读得出来，下面要看
+      if (this.store.queued().length && !this.accounts.registryProblem) {
+        try { this.plan(); } catch {}
+      }
+      // 刚空出 0 任务且有待自动换代的账号变动时，先让底座换代再放新任务，防止新任务插队饿死换代
+      if (this.#reloadSince && !this.store.openRuns().length && !this.store.get('SELECT 1 FROM runs WHERE retry_at IS NOT NULL')) {
+        if (!this.#reloading && !this.#reloadTimer) {
+          this.#reloadTimer = setTimeout(() => {
+            this.#reloadTimer = null;
+            if (this.#closing) return;
+            this.#followRegistry().then((ok) => { if (ok) this.pump(); }).catch((e) => this.fault('跟随总登记出错', e));
+          }, 0);
+        }
+        return;
+      }
       const mem = this.#refreshMemory();
+      const draining = this.#reloadDraining();
       for (const task of this.store.queued()) {
         if (!this.#ready || this.#closing || !this.engine?.up) break;
         const bad = this.#registryWait();
         if (bad) { if (this.store.continueWaiting(task.id)) this.#continueWait(task, bad); continue; }
         if (this.#blocked.has(task.account)) { if (this.store.continueWaiting(task.id)) this.#continueWait(task, this.#baseStale()); continue; }
+        if (draining) continue; // 自动换底座排空中：暂缓放新任务，等手头在跑任务结束后立刻换代
         if (this.#merging(task.id)) continue;
         if (mem) continue; // 可用内存低于门槛：只拦新开跑，不停在跑的任务
         try {
@@ -2435,16 +2463,21 @@ export class Scheduler {
     const busy = await this.#reconcile(task, run);
     if (busy) await this.#lock(task.id, () => this.#remind(task, run, busy));
   }
-  // 总登记加减了账号：没任务在跑时重开后台换上新名单；期间新账号先标不可用
+  // 总登记加减了账号或修改了账号配置：没任务在跑时重开后台换上新名单；若连续被其他在跑任务饿着超宽限期，pump() 自动排空新任务让它尽快换代
   async #followRegistry() {
+    if (this.#reloading || !this.engine?.up || !this.#ready) return false;
     const plan = this.plan();
     if (plan.bad.length || plan.reasons.length || !plan.changed.length || this.store.openRuns().length || this.#closing ||
-        this.store.get('SELECT 1 FROM runs WHERE retry_at IS NOT NULL') || this.#locks.size) return;
+        this.store.get('SELECT 1 FROM runs WHERE retry_at IS NOT NULL') || this.#locks.size) return false;
+    this.#reloading = true;
     this.#ready = false;
-    const old = this.engine; this.engine = null; this.#downAt = this.now();
-    // 没起来不要紧，巡检会按退避再试
-    await old.stop().catch((e) => this.log('换名单时旧后台没按时退：' + e.message));
-    try { await this.#startEngine(); await this.#attach(); this.store.event(null, 'registry-reloaded', {}); } catch (e) { this.fault('换名单后执行后台没起来', e); }
+    try {
+      const old = this.engine; this.engine = null; this.#downAt = this.now();
+      // 没起来不要紧，巡检会按退避再试
+      await old.stop().catch((e) => this.log('换名单时旧后台没按时退：' + e.message));
+      try { await this.#startEngine(); await this.#attach(); this.store.event(null, 'registry-reloaded', {}); return true; }
+      catch (e) { this.fault('换名单后执行后台没起来', e); return false; }
+    } finally { this.#reloading = false; }
   }
 
   // 连接断开和作业死亡是两件事。先冻结派活，仅凭换代和旧进程消失结案。
@@ -2674,6 +2707,10 @@ export class Scheduler {
     if (status.code === 'queued' && !status.held && !status.waitingFor && !waits && !last) {
       const seat = this.#seatHold(task);
       if (seat) { status.label = seat.label; status.held = seat.wait; }
+    }
+    if (status.code === 'queued' && !status.held && !status.waitingFor && !waits && this.#reloadDraining()) {
+      status.label = '底座排空换代中';
+      status.held = `账号配置变动待更新底座（${this.#reloadAccounts.join('、')}），等当前在跑任务结束换好后自动开跑`;
     }
     if (status.code === 'queued' && !status.held && !status.waitingFor && !waits && this.#lowMemory) {
       status.label = '在等内存';
@@ -2926,6 +2963,7 @@ export class Scheduler {
       runtime: this.engine?.up ? { pid: this.engine.pid, generation: this.engine.generation, worker: this.engine.host.started.child } : null,
       unverified: this.store.openRuns().filter(r => !this.#ready || r.phase === 'unknown' || r.unverified_at).length,
       memoryWait: this.#lowMemory,
+      pendingReload: this.#reloadSince ? { accounts: [...this.#reloadAccounts], since: this.#reloadSince, draining: this.#reloadDraining() } : null,
       paseo: this.engine?.version ?? null, plugins: this.engine?.plugins ?? [], accounts, running: this.store.openRuns().length, queued: this.store.queued().length, paused: this.store.paused(), ...(byAccount ? { byAccount: this.#accountHealth() } : {}) };
   }
 }

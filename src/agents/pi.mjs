@@ -55,6 +55,8 @@ export default {
     modelSource: 'static' },
 
   trust: {
+    proofs: ({ cwd, repo }) => [cwd, repo],
+    writeOwn: true,
     state(home, dir) {
       return trustState(readTrust(path.join(home, 'trust.json')), dir);
     },

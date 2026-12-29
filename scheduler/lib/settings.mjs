@@ -44,6 +44,7 @@ export function loadSettings(override = {}) {
     // 插话没收到回执，从报错那一刻起核对多久再下结论。并进别的任务的不看这个，等目标那一轮结束才定
     deliveryTimeoutMs: 120_000,
     cleanupRetryMs: 30_000,  // 要收尾、进程却清不掉时，隔多久再清一次
+    reloadDrainDelayMs: 300_000, // 账号配置变动需自动换底座时，被其他在跑任务连续占满超过这么久就先排空新任务，避免无限期饥饿
     contextHookGraceMs: 60_000, // 公共钩子还装着时，到线后先等它提醒这么久
     patrolScript: path.join(import.meta.dirname, '..', '..', 'window', 'patrol.mjs'),
     patrolTimeoutMs: 90_000, // 一次巡查超过这么久就连它起的进程一起结束

@@ -98,7 +98,7 @@ export function carryTrust({ kind, accountId, dir, userDirs = [], write = true, 
       basis = '已开启默认信任目录';
     }
     if (!chosen) return { state: 'none', dir: lookup, reason: '没有信任过的依据' };
-    if (write) client.write(target.home, chosen, target);
+    if (write) client.write(target.home, chosen, { ...target, repo });
     return { state: 'carried', dir: chosen, basis };
   } catch (e) {
     return { state: 'failed', dir: lookup, reason: e.code || e.message };

@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { buildConfig, checkInstall, checkLeftover } from './paseo-config.mjs';
-import { launchCommand } from './accounts.mjs';
 import { CODE, LOCKFILE } from './fingerprint.mjs';
 import { PYTHON } from './host.mjs';
 
@@ -15,10 +14,9 @@ export function manifest(s, accounts, data, env = process.env) {
   const vars = Object.fromEntries(Object.entries(env).map(([k,v]) => [k.toUpperCase(),v]));
   const config = buildConfig(s, accounts, data), entries = {};
   for (const item of accounts) {
-    const file = launchCommand(item).at(-1);
-    const launcher = path.join(s.launchers, item.client + '-launcher.ps1');
-    entries[item.id] = hash([item.client, item.route, item.home, item.command, config.agents.providers[item.id],
-      digest(file), fs.existsSync(launcher) ? digest(launcher) : null]);
+    // 启动脚本文件内容每次新起进程现读磁盘，不固化在 Paseo 底座里；这里只比对固化在底座配置或影响线路判定的账号项。
+    // 官方复验（paseo-verification-inputs.mjs）仍独立核对所有启动脚本的内容摘要。
+    entries[item.id] = hash([item.client, item.route, item.home, item.command, config.agents.providers[item.id]]);
     delete config.agents.providers[item.id];
   }
   return {

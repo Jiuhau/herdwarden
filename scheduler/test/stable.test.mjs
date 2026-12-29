@@ -134,3 +134,52 @@ test('执行后台反复起不来：按退避试满就停下报警', async t => 
   assert.equal(tries, 3);
   assert.equal(scheduler.health().ok, false);
 });
+
+test('只改启动脚本内容不触发换底座；账号配置真变且被持续任务占满超宽限期时自动排空换代，不饿死也不杀在跑任务', { timeout: 90_000 }, async (t) => {
+  const fresh = await makeEnv({ tickMs: 200, reloadDrainDelayMs: 600 });
+  // 单独拷一份假启动器到隔离目录里修改，避免碰仓库内的共享文件
+  const customLauncher = path.join(fresh.root, 'fake-claude-local');
+  fs.copyFileSync(path.join(import.meta.dirname, 'fake', 'claude.ps1'), customLauncher + '.ps1');
+  fs.copyFileSync(path.join(import.meta.dirname, 'fake', 'fake-claude.mjs'), path.join(fresh.root, 'fake-claude.mjs'));
+  fresh.registry.accounts.find((a) => a.id === 'c-one').launcher = customLauncher;
+  fresh.saveRegistry();
+  const scheduler = new Scheduler(fresh.settings);
+  t.after(async () => { await scheduler.stop({ force: true }).catch(() => {}); fresh.clean(); });
+  await scheduler.start();
+
+  // 1) 改 .ps1 启动脚本及 <client>-launcher.ps1 的内容：底座不缓存脚本内容，不应停派也不应要求 drain
+  fs.appendFileSync(customLauncher + '.ps1', '\n# harmless edit\n');
+  fs.mkdirSync(fresh.settings.launchers, { recursive: true });
+  fs.writeFileSync(path.join(fresh.settings.launchers, 'claude-launcher.ps1'), '# v1\n');
+  assert.equal(scheduler.plan().action, 'restart');
+  assert.deepEqual(scheduler.plan().changed, []);
+  assert.equal(scheduler.options().find((o) => o.account === 'c-one').available, true);
+  fs.writeFileSync(path.join(fresh.settings.launchers, 'claude-launcher.ps1'), '# v2\n');
+  assert.equal(scheduler.plan().action, 'restart');
+  assert.deepEqual(scheduler.plan().changed, []);
+
+  // 2) 真改了账号配置（args），同时另一个号持续跑任务并排队：超宽限期后自动排空新任务，等在跑任务自然结束立刻换底座并恢复双边运行
+  const runJob = (extra) => scheduler.dispatch({ requestId: 'rd-' + Math.random().toString(36).slice(2), parent: 'main-rd', name: '排空测试', category: 'general', prompt: 'SLOW 3', cwd: fresh.work, client: 'codex', account: 'x-one', model: 'gpt-fake', effort: 'medium', chosenBy: 'main', reason: '测试', ...extra });
+  const runningId = (await runJob({ name: '在跑占槽', prompt: 'SLOW 3' })).id;
+  await until(() => scheduler.store.openRun(runningId)?.phase === 'sent', 20_000, '先跑起来');
+  const oldGen = scheduler.engine.generation;
+  fresh.registry.accounts.find((a) => a.id === 'c-one').args = ['--new-flag'];
+  fresh.saveRegistry();
+  assert.deepEqual(scheduler.plan().changed, ['c-one']);
+  assert.equal(scheduler.options().find((o) => o.account === 'c-one').available, false);
+  // 宽限期内还没排空，超过 reloadDrainDelayMs 后进入排空模式
+  await until(() => scheduler.health().pendingReload?.draining === true, 5_000, '进入排空模式');
+  const heldCodex = (await runJob({ name: '新排队Codex', prompt: 'ECHO 排空后跑' })).id;
+  // 排空期间在跑任务不被强杀，新排队的未改号任务被暂缓放行
+  assert.equal(scheduler.view({ id: heldCodex }).status.code, 'queued');
+  assert.match(scheduler.view({ id: heldCodex }).status.label, /底座排空换代中/);
+  // 在跑任务自然结束后，自动完成换底座、释放排队的 Codex 任务，并让 c-one 立刻恢复可派
+  const doneOf = (id) => until(() => { const r = scheduler.result({ task: id }); return r.reason && !scheduler.store.openRun(id) && r; }, 45_000, '结束 ' + id);
+  assert.equal((await doneOf(runningId)).reason, 'done');
+  await until(() => scheduler.engine?.up && scheduler.engine.generation !== oldGen, 30_000, '换代完成');
+  assert.equal(scheduler.health().pendingReload, null);
+  assert.equal(scheduler.options().find((o) => o.account === 'c-one').available, true);
+  const reloadedClaude = (await runJob({ name: '换代后Claude', client: 'claude', account: 'c-one', model: 'haiku', effort: 'none', prompt: 'ECHO 换代后跑' })).id;
+  assert.equal((await doneOf(heldCodex)).reason, 'done');
+  assert.equal((await doneOf(reloadedClaude)).reason, 'done');
+});

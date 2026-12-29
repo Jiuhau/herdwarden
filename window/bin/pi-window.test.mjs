@@ -256,3 +256,20 @@ test('Pi 默认信任保留其他目录，跨账号拒绝优先，路径大小�
   assert.equal(run().state, 'failed');
   assert.equal(fs.readFileSync(file, 'utf8'), '[]');
 });
+
+test('Pi 工作树可继承主仓库信任并写精确工作树路径', async () => {
+  const { carryTrust } = await import('../lib/folder-trust.mjs');
+  const repo = path.join(root, 'PiRepo'), tree = path.join(repo, '.worktrees', 'wt1');
+  const gitdir = path.join(repo, '.git', 'worktrees', 'wt1');
+  fs.mkdirSync(gitdir, { recursive: true });
+  fs.mkdirSync(tree, { recursive: true });
+  fs.writeFileSync(path.join(gitdir, 'commondir'), '../..\n');
+  fs.writeFileSync(path.join(tree, '.git'), `gitdir: ${gitdir}\n`);
+  const file = path.join(home, 'trust.json');
+  fs.writeFileSync(file, JSON.stringify({ [repo]: true }));
+  const res = carryTrust({ kind: pi.id, accountId: 'one', dir: tree, registry, projects: null, trustAll: false });
+  assert.equal(res.state, 'carried');
+  assert.equal(res.dir, tree);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[tree], true);
+  assert.equal(carryTrust({ kind: pi.id, accountId: 'one', dir: tree, registry, projects: null, trustAll: false }).state, 'already');
+});
