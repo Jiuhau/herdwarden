@@ -278,7 +278,7 @@ html.not-in-front .refresh-badge::before {
 
 .quota-cycle-row {
   display: grid;
-  grid-template-columns: 36px 62px minmax(36px, 1fr) 224px;
+  grid-template-columns: 36px 68px minmax(36px, 1fr) 214px;
   gap: 6px;
   align-items: center;
   line-height: 18px;
@@ -294,7 +294,7 @@ html.not-in-front .refresh-badge::before {
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -749,7 +749,7 @@ html.not-in-front .refresh-badge::before {
   }
 
   .quota-cycle-row {
-    grid-template-columns: 36px 60px minmax(38px, 1fr) 128px;
+    grid-template-columns: 36px 68px minmax(38px, 1fr) 128px;
     gap: 6px;
   }
 }
@@ -799,7 +799,7 @@ html.not-in-front .refresh-badge::before {
   }
 
   .quota-cycle-row {
-    grid-template-columns: 34px 54px minmax(24px, 1fr) 118px;
+    grid-template-columns: 34px 60px minmax(24px, 1fr) 118px;
     gap: 4px;
   }
 
