@@ -1,4 +1,5 @@
 // 调度核心：纯规则，没有 AI。派活、插话、停、续、收件箱、拒绝记录、重启核对、接管准备。
+import { reviewConfig, reviewOptions, reviewPrompt, parseReview, fixPrompt, active, waiting as reviewWaiting, stateOf, saveReview, summaryOf } from './cross-review.mjs';
 import fs from 'node:fs';
 import { verifyQuotaConsent, verifyNamedModel, claimQuotaConsent, registry } from './shared.mjs';
 import { subagentsOf } from './subagents.mjs';
@@ -376,6 +377,7 @@ export class Scheduler {
    * 只管还没开过会话的，续跑、续接、插话不走这里。用户点名的不换号，只等它空出来。
    */
   #seatOf(task) {
+    if (task.review_of) return {}; // 开跑时重新核验，不能自动换回实现方
     const { board } = this.#board(), last = this.store.lastRun(task.id);
     if (!board || last?.message_id || last?.end_reason === 'continued') return {};
     const lane = laneOf(task.category, this.settings, board), parent = this.#parentChain(task.parent);
@@ -448,13 +450,20 @@ export class Scheduler {
     return warnings.length ? { ...receipt, warning: warnings.join(' ') } : receipt;
   }
 
-  async dispatch(input) {
+  async dispatch(input) { return this.#dispatch(input); }
+
+  // 只有调度器自己能建立父子关系。父任务持锁直到子任务和关联编号一起入库。
+  async #dispatch(input, review = null) {
+    let config;
+    try { config = reviewConfig(input.cross_review); }
+    catch (e) { throw new Rejected('CROSS_REVIEW', e.message); }
     const requestId = need(input.requestId, '请求编号');
     const spec = {
       parent: need(input.parent, '主窗会话编号'), parentName: input.parentName ?? null, name: need(input.name, '任务名'), category: need(input.category, '任务类别'),
       prompt: need(input.prompt, '任务正文'), cwd: path.resolve(need(input.cwd, '工作目录')), paths: (input.paths ?? []).map((p) => path.resolve(input.cwd, p)),
       client: input.client ?? null, model: input.model ?? null, effort: input.effort ?? null, account: input.account ?? null,
       chosenBy: input.chosenBy ?? null, reason: input.reason ?? null, userQuote: input.userQuote?.trim() || null, ...(input.allowSkip === true ? {allowSkip:true} : {}), companyConfirmed: input.companyConfirmed === true, retryOf: input.retryOf ?? null,
+      ...(config && { cross_review: config }), ...(review && { review_of: review.task.id }),
       ...(input.relayTest === true && { relayTest: true }),
       devices: [...new Set((input.devices ?? []).map((d) => need(d, '模拟器名').toLowerCase()))], ...difficultyOf(input),
     };
@@ -475,7 +484,7 @@ export class Scheduler {
     const unchecked = needDifficulty(spec, input.shell);
     const actor = { sessionId: spec.parent, client: input.parentClient ?? this.#clientOf(spec.parent) };
     // 排除这一条换人链里已经拒绝过的号：按看板往下找时不再找它们
-    const advice = this.#advice({ category: spec.category, difficulty: spec.difficulty, parent: spec.parent, exclude: this.#refusedAccounts(spec.retryOf) });
+    const advice = review?.advice ?? this.#advice({ category: spec.category, difficulty: spec.difficulty, parent: spec.parent, exclude: this.#refusedAccounts(spec.retryOf) });
     const context = { prefer: this.#prefer(advice), companyFallback: (account) => this.#refusedBefore(spec.retryOf, account), unloaded: this.#unloaded, named: await this.#named(spec, actor),
       boardNamed: advice.list.some((x) => x.account === spec.account && x.namedByBoard) };
     const skipAuthorization = await this.#consent(spec, actor, context);
@@ -493,11 +502,17 @@ export class Scheduler {
       this.store.insert('tasks', { id, request_id: requestId, request_hash: hash, parent: spec.parent, parent_name: spec.parentName, parent_client: input.parentClient ?? this.#clientOf(spec.parent), devices: JSON.stringify(spec.devices), name: spec.name, category: spec.category, prompt: spec.prompt, cwd: spec.cwd,
         paths: JSON.stringify(spec.paths), client: picked.client, account: picked.account, model: picked.model, effort: picked.effort, route,
         chosen_by: spec.chosenBy, reason: spec.reason, user_quote: spec.userQuote, pick_how: picked.how, retry_of: spec.retryOf, difficulty: spec.difficulty, agent_id: randomUUID(), created_at: this.now() });
+      if (config) saveReview(this.store, id, { ...config, stage: 'implementing', round: 0, history: [] });
+      if (review) {
+        this.store.run('UPDATE tasks SET review_of=? WHERE id=?', review.task.id, id);
+        saveReview(this.store, review.task.id, { ...review.state, review_task_id: id });
+      }
       this.store.event(id, 'dispatched', { ...(spec.relayTest && { relayTest: true }),
         companyConfirmed: spec.companyConfirmed, companyFallback: picked.fallback, skipAuthorization: picked.skipAuthorization,
         ...(advice.hasBoard ? { board: { lane: advice.lane, scope: advice.scope, ...(picked.boardNamed ? { named: true } : {}) } } : {}) });
       if (spec.retryOf) this.store.event(spec.retryOf, 'rework', { via: 'retry', ref: id, why, detail: input.whyDetail?.trim() || null });
     });
+    if (review) return; // 巡检末尾统一 pump，持父锁期间不等队列
     // 走专线的先查一眼线路，回执里就能看出是开跑了还是在等
     const line = this.#line(this.store.task(id));
     if (line && !line.down && !line.fresh(this.settings.lineCheckMs)) await line.peek();
@@ -758,7 +773,14 @@ export class Scheduler {
     if (last?.message_id) return this.#relaunch(task, last);
     const option = this.accounts.options({ paused: this.store.paused() }).find((o) => o.account === task.account);
     if (option?.pending) return; // 这家的清单还在读，读完会再来
+    let reviewBlocked = false;
+    if (task.review_of) {
+      const parent = this.store.task(task.review_of), state = stateOf(parent);
+      reviewBlocked = state?.stage !== 'reviewing' || state.stopping || state.review_task_id !== task.id ||
+        !this.#reviewAdvice(parent, state, task.difficulty).list.some(x => x.account === task.account);
+    }
     const prompt = this.#promptOf(task), run = this.store.startRun(task.id, { generation: this.engine.generation, prompt });
+    if (reviewBlocked) return this.#finish(task, run, { reason: 'failed', detail: '审阅账号已不符合看板或互审已停止' });
     // 排队期间账号可能用完或停用：退回主窗重选，不自动换
     if (!option?.available) return this.#finish(task, run, { reason: option?.quota.state === 'empty' ? 'quota' : 'failed', detail: `轮到它时账号已不可用：${option?.blocked ?? '登记里没有了'}` });
     try {
@@ -1418,7 +1440,7 @@ export class Scheduler {
       if (hand?.text && (!run.background || text.endsWith(CONTINUE_MARK))) return this.#continue(task, run, verdict, text, hand);
       if (hand) Object.assign(verdict, { reason: 'unclear', detail: `写了续接文件但没写完整，没有自动续接，看 ${task.handoff}` });
     }
-    if (verdict.reason === 'quota' && !run.stopping && !this.store.pendingPermissions(task.id).length) {
+    if (!task.review_of && verdict.reason === 'quota' && !run.stopping && !this.store.pendingPermissions(task.id).length) {
       const spare = await this.#spare(task);
       const left = spare?.relay ? await this.#clear(task.id) : await this.#killAll(task.id);
       if (left.length && spare?.relay) return this.#closeOut(task, run, { reason: 'quota', detail: '额度用完，旧进程没退干净，没有接力' });
@@ -1427,7 +1449,7 @@ export class Scheduler {
       else if (spare) verdict.detail += `（没换号：${spare.why}）`;
     } else if (verdict.reason !== 'done') { const left = await this.#killAll(task.id); if (left.length) verdict.detail = `${verdict.detail ?? ''}（还有 ${left.length} 个进程没清掉）`; }
     // 续跑时客户端一启动就退出、一个字没回（12-18：被停后原会话里残留的后台通知抢了这一轮，客户端补一句就退出）：自动再续一次，只试一次
-    const resumed = run.message_id && !run.retry;
+    const resumed = run.message_id && !run.retry && !reviewWaiting(stateOf(task));
     if (resumed && !verdict.noRetry && last.recorded && ['unclear', 'crashed', 'failed'].includes(verdict.reason) && last.recorded - run.started_at < 60_000) {
       this.#finish(task, run, { ...verdict, text, detail: '续跑秒退，安排自动再续一次', retryAt: last.recorded + (this.settings.resumeRetryMs ?? 3000) });
       this.#schedule(this.store.lastRun(task.id));
@@ -1649,6 +1671,123 @@ export class Scheduler {
     if (this.#ready) this.outbox.poke(this.store.task(task.id).parent);
     this.pump();
   }
+  #reviewView(task) {
+    if (task.review_of) return { review_of: task.review_of };
+    if (!task.cross_review) return {};
+    const { implementations, stopping, ...cross_review } = stateOf(task);
+    return { cross_review };
+  }
+
+  #reviewAdvice(task, state, difficulty) {
+    const options = reviewOptions(this.options(), task, state).filter(o => !this.#blocked.has(o.account));
+    return this.#advice({ category: 'review', parent: task.parent, difficulty, options });
+  }
+
+  // 与 endRun 同一事务。原结果仍在各轮 runs 中，最终一轮交付时合并。
+  #reviewEnded(task, run, reason, text, detail, refusal, self) {
+    if (task.review_of) {
+      const parent = this.store.task(task.review_of), state = stateOf(parent);
+      if (state?.stage !== 'reviewing' || state.review_task_id !== task.id) return true;
+      if (state.stopping) {
+        this.#closeReview(parent, { ...state, stopped: true }, 'review_skipped', '主窗停止互审', self);
+        return true;
+      }
+      const result = reason === 'done' && !refusal && parseReview(text);
+      const failure = refusal ? '审阅拒答' : reason === 'done' ? '无法解析审阅结论' : '审阅' + REASON[reason] + ' ' + (detail || '');
+      state.history.push({ round: state.round, task: task.id, ...(result || { verdict: 'ERROR', summary: brief(failure, 400) }) });
+      if (result?.verdict === 'REVISE' && state.round <= state.max_rounds) {
+        saveReview(this.store, parent.id, { ...state, stage: 'fixing' });
+      } else {
+        const pass = result?.verdict === 'PASS';
+        this.#closeReview(parent, state, pass ? 'approved' : 'review_exhausted',
+          pass ? null : result ? '已到返修上限' : brief(failure, 400), self);
+      }
+      return true;
+    }
+    const state = stateOf(task);
+    if (!active(state)) return false;
+    if (reason !== 'done' || refusal || !text.trim() || /【未完成】/.test(text)) {
+      if (state.stage === 'implementing') {
+        saveReview(this.store, task.id, { ...state, stage: 'review_skipped', reason: '实现未正常完成' });
+        return false;
+      }
+      this.#closeReview(task, state, 'review_exhausted', '返修未完成：' + (detail || REASON[reason]), self);
+      return true;
+    }
+    saveReview(this.store, task.id, { ...state, stage: 'reviewing', round: state.round + 1,
+      review_task_id: null, implementations: [...(state.implementations ?? []), run.id] });
+    return true;
+  }
+
+  #closeReview(task, state, stage, reason, self = false) {
+    const run = this.store.lastRun(task.id);
+    delete state.stopping;
+    Object.assign(state, { stage, reason });
+    saveReview(this.store, task.id, state);
+    if (!run || !state.implementations) return;
+    const summary = summaryOf(state);
+    const results = state.implementations.map(id => this.store.get('SELECT result FROM runs WHERE id=?', id)?.result);
+    if (!state.implementations.includes(run.id)) results.push(run.result);
+    this.store.run('UPDATE runs SET result=?,ended_at=?,end_reason=? WHERE id=?',
+      [...results.filter(Boolean), summary].join('\n\n'), this.now(), state.stopped ? 'stopped' : run.end_reason, run.id);
+    this.#inbox(task, run, state.stopped ? 'stopped' : run.end_reason, brief(summary + ' ' + results[0], 400), self);
+  }
+
+  // 巡检从已提交的状态推进。派审关联和开返修轮各自原子落库，重启后不重复发送。
+  async #advanceReview(task) {
+    const state = stateOf(task);
+    if (!reviewWaiting(state)) return;
+    const run = this.store.lastRun(task.id);
+    if (run.id !== state.implementations.at(-1)) return;
+    if (state.stopping && state.review_task_id) {
+      if (this.store.openRun(state.review_task_id)?.stopping) return; // 原停止链路仍在清理
+      await this.stopTask({ task: state.review_task_id, why: '主窗停止互审' });
+      if (active(stateOf(this.store.task(task.id))))
+        this.store.tx(() => this.#closeReview(task, { ...state, stopped: true }, 'review_skipped', '主窗停止互审'));
+      return;
+    }
+    const fixId = 'cross-fix-' + task.id + '-' + state.round;
+    if (state.stage === 'fixing' && this.store.get('SELECT 1 FROM messages WHERE request_id=?', fixId)) {
+      this.store.tx(() => this.#closeReview(task, state, 'review_exhausted', '返修未送达，不重复发送'));
+      return;
+    }
+    const close = (stage, why) => this.store.tx(() => this.#closeReview(task, state, stage, why));
+    if (state.stage === 'reviewing' && state.review_task_id) {
+      const child = this.store.task(state.review_task_id);
+      if (!child || this.store.lastEvent(child.id, 'cancelled')) close('review_exhausted', '审阅已取消');
+      else if (!this.store.openRun(child.id) && (this.#pending(child.id) || this.store.lineWaiting(child.id)) &&
+          (this.store.held().has(child.account) || this.#blocked.has(child.account) || this.now() - child.created_at > 300_000)) {
+        await this.stopTask({ task: child.id, why: '审阅账号不可用或排队超时' });
+        if (stateOf(this.store.task(task.id)).stage === 'reviewing') close('review_exhausted', '审阅账号不可用或排队超过五分钟');
+      }
+      return;
+    }
+    try {
+      if (state.stage === 'fixing') {
+        const review = this.store.lastRun(state.review_task_id);
+        await this.#say(task.id, { automaticFix: true, tier: 'turn', text: fixPrompt(review.result),
+          requestId: fixId });
+        return;
+      }
+      const difficulty = task.difficulty === 'hard' ? 'hard' : 'normal';
+      const advice = this.#reviewAdvice(task, state, difficulty), pick = advice.list[0];
+      if (!pick) return close('review_skipped', '没有符合看板、权限和型号要求的可用异构账号');
+      await this.#dispatch({
+        requestId: 'cross-review-' + task.id + '-' + state.round, parent: task.parent,
+        parentClient: task.parent_client, parentName: task.parent_name, category: 'review', difficulty,
+        name: '互审 ' + state.round + ' · ' + task.name, cwd: task.cwd, paths: JSON.parse(task.paths),
+        prompt: reviewPrompt(task, state, run.result), client: pick.client, account: pick.account,
+        model: pick.model, effort: state.effort ?? pick.effort, chosenBy: 'main', reason: '自动跨家只读审阅',
+      }, { task, state, advice });
+    } catch (e) {
+      // 发送结果不明且已开轮时由原续跑核对链路接管。
+      if (this.store.lastRun(task.id)?.id === run.id && !stateOf(this.store.task(task.id)).review_task_id && state.stage === 'reviewing')
+        close('review_skipped', '派审失败：' + brief(e.message));
+      else if (state.stage === 'fixing' && !this.store.openRun(task.id) && reviewWaiting(stateOf(this.store.task(task.id))))
+        close('review_exhausted', '返修未启动：' + brief(e.message));
+    }
+  }
+
   // self：主窗自己停的，记账但不再叫它
   #finish(task, run, { reason, text = '', detail = null, refusal = null, self = false, retryAt = null }) {
     const ended = this.store.tx(() => {
@@ -1658,6 +1797,7 @@ export class Scheduler {
       if (refusal) this.#refused(task, refusal);
       if (reason === 'done' && task.retry_of) this.store.run('UPDATE refusals SET done_by=? WHERE task=? AND done_by IS NULL', `${task.client}/${task.model}`, task.retry_of);
       this.store.run('UPDATE runs SET retry_at=? WHERE id=?', retryAt, run.id);
+      if ((task.cross_review || task.review_of) && this.#reviewEnded(this.store.task(task.id), run, reason, text, detail, refusal, self)) return true;
       const partial = refusal?.scope === 'partial';
       this.#inbox(task, run, partial ? 'partial-refusal' : reason, `${partial ? '做完，有一部分拒绝' : REASON[reason]}：${brief(reason === 'done' ? text : detail || text || '没有文字', 300)}`, self, null, false);
       return true;
@@ -1748,8 +1888,10 @@ export class Scheduler {
   }
   // 往任务里发一句话，调用方已经拿着这个任务的锁。结局只有三种：送到了；确定没送到（记 failed，当前轮不受影响或有交代，同一编号能重试）；
   // 不知道（留在 pending，由 #verify 核，到期记 lost）
-  async #say(id, { text, tier, requestId, why = null, whyDetail, self = false, merging = null }) {
+  async #say(id, { text, tier, requestId, automaticFix = false, why = null, whyDetail, self = false, merging = null }) {
     const task = this.store.task(id); // 等锁的工夫里可能换了会话
+    if (task.review_of || (reviewWaiting(stateOf(task)) && !automaticFix))
+      throw new Rejected('REVIEW', '交叉审阅期间请先停止互审再干预');
     const known = this.store.get('SELECT * FROM messages WHERE request_id=?', requestId);
     if (known) {
       if (known.task !== task.id || known.text !== text) throw new Rejected('DUPLICATE', '这个请求编号已经用在另一条消息上');
@@ -2068,6 +2210,7 @@ export class Scheduler {
   // 还在排队（没开过会话）的任务换一个 AI、模型或档位，也能改类别。照派活同一套把关，不合格就退回，原任务不动。
   async reassign(input) {
     let task = this.#task(input.task); this.#own(task, input.by);
+    if (task.review_of) throw new Rejected('REVIEW', '自动审阅任务不能改派');
     return this.#lock(task.id, async () => {
       task = this.store.task(task.id);
       if (!this.#pending(task.id)) throw new Rejected('STARTED', '这个任务已经开跑或被停，不能改派；要换人就停掉后重新派');
@@ -2111,6 +2254,8 @@ export class Scheduler {
   // from 随后撤掉，状态显示「已合并」。两个都得归同一个主窗。
   async merge({ from, into, note = null, by }) {
     let src = this.#task(from), dst = this.#task(into); this.#own(src, by); this.#own(dst, by);
+    if (src.review_of || dst.review_of || active(stateOf(src)) || reviewWaiting(stateOf(dst)))
+      throw new Rejected('REVIEW', '不能合并正在互审的任务或撤掉待审任务');
     // 两把锁按编号大小拿，甲并乙和乙并甲同时来也不会互等
     const [first, second] = [src.id, dst.id].sort();
     if (src.id === dst.id) throw new Rejected('SAME', '不能把任务并进它自己');
@@ -2169,6 +2314,15 @@ export class Scheduler {
     return this.#lock(task.id, async () => {
       task = this.store.task(task.id);
       const run = this.store.openRun(task.id);
+      const state = stateOf(task);
+      if (active(state) && !run) {
+        if (state.stage === 'reviewing' && state.review_task_id) {
+          saveReview(this.store, task.id, { ...state, stopping: true });
+          await this.stopTask({ task: state.review_task_id, why });
+        }
+        const latest = stateOf(this.store.task(task.id));
+        if (active(latest)) this.store.tx(() => this.#closeReview(task, { ...latest, stopped: true }, 'review_skipped', '主窗停止互审', by === task.parent));
+      }
       this.store.run('UPDATE runs SET retry_at=NULL WHERE task=?', task.id);
       if (!run) {
         if (this.store.lineWaiting(task.id) || this.#pending(task.id)) { this.store.event(task.id, 'cancelled', { why }); this.#stale(task.id, 'line-wait', 'continue-wait'); this.#endWait(task.id, '等着续接的时候停了，没换会话'); this.pump(); }
@@ -2216,6 +2370,10 @@ export class Scheduler {
       // 那一轮已经结束、话却还没定下来的（比如安排了自动再续又没续成），在这里定
       for (const { task } of this.store.all("SELECT DISTINCT m.task FROM messages m WHERE m.state='pending' AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.id=m.run AND r.ended_at IS NULL)"))
         if (!this.#locks.has(task)) await this.#lock(task, () => this.#sweep(task)).catch((e) => this.fault('核对插话出错', e));
+      for (const { id } of this.store.pendingReviews()) {
+        if (!this.#locks.has(id) && !this.#closing)
+          await this.#lock(id, () => this.#advanceReview(this.store.task(id))).catch(e => this.fault('互审出错', e));
+      }
       await this.#followRegistry().catch((e) => this.fault('跟随总登记出错', e));
       await this.pump();
     } finally { this.#ticking = false; this.outbox.sweep(); }
@@ -2465,7 +2623,7 @@ export class Scheduler {
   async takeover({ task: id }) {
     const task = this.#task(id); this.#up();
     if (this.store.takenOver(task.id)) throw new Rejected('TAKEN', '已经接管过了');
-    if (this.store.openRun(task.id)) await this.stopTask({ task: task.id, why: '要接管到终端' });
+    if (this.store.openRun(task.id) || reviewWaiting(stateOf(task))) await this.stopTask({ task: task.id, why: '要接管到终端' });
     return this.#lock(task.id, async () => {
       const sessionId = this.store.session(task.id);
       if (!sessionId || this.store.openRun(task.id)) throw new Rejected('SESSION', sessionId ? '任务又跑起来了，再试一次' : '这个任务没有会话可接管');
@@ -2509,7 +2667,7 @@ export class Scheduler {
       status.label = '在等内存';
       status.held = `可用内存 ${this.#lowMemory.free} MB，低于 ${this.#lowMemory.limit} MB 门槛，恢复后自动开跑`;
     }
-    return { id: task.id, name: task.name, parent: task.parent, parentName: task.parent_name, parentClient: task.parent_client, category: task.category, client: task.client, account: task.account, model: task.model, effort: task.effort, difficulty: task.difficulty, cwd: task.cwd, devices: devicesOf(task), handoffs: this.store.handoffs(task.id),
+    return { ...this.#reviewView(task), id: task.id, name: task.name, parent: task.parent, parentName: task.parent_name, parentClient: task.parent_client, category: task.category, client: task.client, account: task.account, model: task.model, effort: task.effort, difficulty: task.difficulty, cwd: task.cwd, devices: devicesOf(task), handoffs: this.store.handoffs(task.id),
       status, sessionId: this.store.session(task.id), runs: last?.n ?? 0, createdAt: task.created_at,
       unread: this.store.get('SELECT COUNT(*) n FROM inbox WHERE task=? AND read_at IS NULL', task.id).n };
   }
@@ -2528,9 +2686,10 @@ export class Scheduler {
   }
   // ack 填主窗编号：取结果的同时签收这个任务的消息
   result({ task: id, ack }) {
-    const t = this.#task(id), run = this.store.lastRun(t.id), r = run?.end_reason === 'line' ? null : run;
+    const t = this.#task(id), run = this.store.lastRun(t.id);
+    const r = run?.end_reason === 'line' || (reviewWaiting(stateOf(t)) && run?.ended_at) ? null : run;
     if (ack && r?.ended_at && t.parent === ack) this.store.run('UPDATE inbox SET read_at=? WHERE task=? AND read_at IS NULL', this.now(), t.id);
-    return { task: t.id, name: t.name, status: statusOf(this.store, t, this.#statusOpts()), reason: r?.end_reason ?? null, reasonLabel: REASON[r?.end_reason] ?? null, text: r?.result ?? null, detail: run?.detail ?? null, endedAt: r?.ended_at ?? null, renewals: this.#renewals(t.id) };
+    return { ...this.#reviewView(t), task: t.id, name: t.name, status: statusOf(this.store, t, this.#statusOpts()), reason: r?.end_reason ?? null, reasonLabel: REASON[r?.end_reason] ?? null, text: r?.result ?? null, detail: run?.detail ?? null, endedAt: r?.ended_at ?? null, renewals: this.#renewals(t.id) };
   }
   // 中途换过的会话：是只换会话，还是换了号、从哪个换到哪个
   #renewals(id) {
