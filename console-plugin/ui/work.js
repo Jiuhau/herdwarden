@@ -19,7 +19,7 @@ window.createWorkView = function (app) {
   const PROCESS_MS = 3000;
 
   const state = {
-    loaded: false, info: { state: 'down', message: '', alerts: [], paused: {} }, tasks: [], byParent: new Map(),
+    loaded: false, enterPending: false, info: { state: 'down', message: '', alerts: [], paused: {} }, tasks: [], byParent: new Map(),
     more: new Set(), selected: null, detail: null, detailError: '', tab: null, rows: null, files: null,
     segment: null, open: new Set(), tier: 'step', busy: '', prepend: false, focusTask: null
   };
@@ -78,9 +78,9 @@ window.createWorkView = function (app) {
   function row(task, q) {
     const selected = state.selected === task.id;
     const who = (app.accountCommand && app.accountCommand(task.account)) || task.client;
+    const accountChip = window.renderAccountChip(who, { esc: esc, query: q, highlightText: highlightText });
     const when = since(task);
     const chips = window.renderMetaChips({
-      account: who,
       model: task.model,
       effort: task.effort,
       time: when
@@ -88,7 +88,7 @@ window.createWorkView = function (app) {
     return '<li class="tree-item' + (selected ? ' selected-branch' : '') + '">' +
       '<div class="child-node task-node' + (selected ? ' selected' : '') + '" data-task="' + esc(task.id) + '" data-key="task-' + esc(task.id) +
         '" tabindex="0" role="button" aria-pressed="' + selected + '" title="' + esc(task.name) + '">' +
-        '<div class="node-name">' + highlightText(task.name, q) + '</div>' +
+        '<div class="node-name">' + highlightText(task.name, q) + accountChip + '</div>' +
         '<div class="node-foot">' + pill(task) + chips + '</div>' +
       '</div></li>';
   }
@@ -157,18 +157,23 @@ window.createWorkView = function (app) {
       (state.info.starting ? '正在启动…' : '启动调度程序') + '</button>';
   }
 
+  function beginEnter() {
+    state.enterPending = true;
+  }
+
   function banner() {
     const info = state.info;
     if (!state.loaded) return '';
+    const alerts = (info.alerts || []).map(function (a) {
+      return notice(a.message + (a.count > 1 ? '（' + a.count + ' 次）' : '') + ' · ' + formatClock(a.at), a.dismiss ? dismissButton(a) : '');
+    }).join('');
+    if (state.enterPending) return alerts;
     if (info.state === 'down') {
       return notice((info.startError || info.message || '调度程序未启动').replace(/。$/, '') + '。窗口列表可正常查看' +
         (state.tasks.length ? '，当前后台任务为断开前的记录。' : '，启动调度程序后可查看后台任务。'), startButton());
     }
     if (info.state === 'error') return notice(info.message, '', true);
-    return (info.backend === false ? notice('后台正在重启，暂不可操作任务。') : '') +
-      info.alerts.map(function (a) {
-        return notice(a.message + (a.count > 1 ? '（' + a.count + ' 次）' : '') + ' · ' + formatClock(a.at), a.dismiss ? dismissButton(a) : '');
-      }).join('');
+    return (info.backend === false ? notice('后台正在重启，暂不可操作任务。') : '') + alerts;
   }
 
   // Not a warning: it sits at the end of the list, where the older tasks would have been.
@@ -196,6 +201,7 @@ window.createWorkView = function (app) {
       state.info = Object.assign({}, state.info, { state: 'error', message: '读取后台任务失败，稍后自动重试。' });
     }
     state.loaded = true;
+    state.enterPending = false;
     app.renderList();
   }
 
@@ -965,7 +971,7 @@ window.createWorkView = function (app) {
   }
 
   return {
-    init: init, load: load, changed: changed, click: click, select: select, renderDetail: renderDetail, todoKinds: todoKinds, todoClick: todoClick,
+    init: init, load: load, beginEnter: beginEnter, changed: changed, click: click, select: select, renderDetail: renderDetail, todoKinds: todoKinds, todoClick: todoClick,
     banner: banner, limitNote: limitNote, rows: rows, strays: strays, strayGroups: strayGroups, tasksOf: tasksOf, jobs: jobs, visible: visible, isStrayVisible: isStrayVisible,
     paint: paint, mergeRows: mergeRows, bucket: bucket, isEnded: isEnded, processRows: processRows, redoText: redoText,
     tierPicker: tierPicker, state: state

@@ -124,13 +124,15 @@
       const fillCls = c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : '';
       const pct = hasBar ? Math.max(0, Math.min(100, c.percentValue)) : 0;
       const forecastTone = c.forecastTone === 'danger' ? 'danger' : c.forecastTone === 'warn' ? 'warn' : 'ok';
+      const forecastTitle = c.forecastTitle || '';
+      const rowTitle = forecastTitle ? ' title="' + esc(forecastTitle) + '"' : '';
       const resetHtml = c.resetText
-        ? '<span class="quota-reset" title="' + esc(c.resetText) + '">' + esc(c.resetText) + '</span>'
+        ? '<span class="quota-reset"' + (forecastTitle ? '' : ' title="' + esc(c.resetText) + '"') + '>' + esc(c.resetText) + '</span>'
         : '';
-      const forecastHtml = c.forecastText
-        ? '<span class="quota-forecast ' + forecastTone + '" title="' + esc(c.forecastTitle || c.forecastText) + '">' + esc(c.forecastText) + '</span>'
+      const forecastHtml = (forecastTone === 'warn' || forecastTone === 'danger') && c.forecastText
+        ? '<span class="quota-forecast ' + forecastTone + '"' + (forecastTitle ? ' title="' + esc(forecastTitle) + '"' : '') + '>不够用</span>'
         : '';
-      return '<div class="quota-cycle-row">' +
+      return '<div class="quota-cycle-row"' + rowTitle + '>' +
         '<span class="quota-label">' + esc(c.label) + '</span>' +
         '<span class="quota-pct' + (hasBar ? '' : ' muted') + '">' + esc(c.percentText) + '</span>' +
         '<div class="quota-track' + (hasBar ? '' : ' empty') + '">' +
@@ -168,13 +170,10 @@
         ? '<span class="provider-dot ' + statusLevelClass(agent.providerStatus.level) + '" title="' + esc(statusTitle(agent.providerStatus)) + '"></span>'
         : '';
       const subHtml = agent.hasShared
-        ? '<span class="agent-sub"><span>Gemini</span><span class="agent-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span></span>'
+        ? '<div class="agent-sub"><span>Gemini</span><span class="agent-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span></div>'
         : agent.subLabel
-          ? '<span class="agent-sub"><span title="' + esc(agent.subLabel) + '">' + esc(agent.subLabel) + '</span></span>'
+          ? '<div class="agent-sub"><span title="' + esc(agent.subLabel) + '">' + esc(agent.subLabel) + '</span></div>'
           : '';
-      const subRowHtml = (labelHtml || subHtml)
-        ? '<div class="agent-sub-row">' + labelHtml + subHtml + '</div>'
-        : '';
 
       const agyAttrs = agent.hasShared
         ? ' role="button" tabindex="0" aria-expanded="' + isExpanded + '"'
@@ -185,8 +184,8 @@
           '<div class="agent-identity">' +
             renderAgentIcon(agent) +
             '<div class="agent-name-wrap">' +
-              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + serviceDotHtml + '</div>' +
-              subRowHtml +
+              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + labelHtml + serviceDotHtml + '</div>' +
+              subHtml +
             '</div>' +
           '</div>' +
           '<div class="auth-cell">' +

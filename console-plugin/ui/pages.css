@@ -4,9 +4,9 @@
 /* ==================== Account Status View ==================== */
 .status-table-head {
   display: grid;
-  grid-template-columns: minmax(154px, 1.05fr) 84px minmax(372px, 2.6fr) 128px 96px;
-  gap: 8px;
-  padding: 0 14px 10px;
+  grid-template-columns: minmax(186px, 1.15fr) 76px minmax(344px, 2.25fr) 124px 94px;
+  gap: 12px;
+  padding: 0 16px 10px;
   font-size: 12px;
   font-weight: 700;
   color: var(--text-dim);
@@ -17,7 +17,7 @@
 .status-table-head.no-billing,
 .no-billing .agent-card,
 .no-billing .agent-shared-row {
-  grid-template-columns: minmax(154px, 1.05fr) 84px minmax(372px, 2.6fr);
+  grid-template-columns: minmax(186px, 1.15fr) 76px minmax(344px, 2.25fr);
 }
 
 .agent-list {
@@ -34,11 +34,11 @@
 .agent-card {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(154px, 1.05fr) 84px minmax(372px, 2.6fr) 128px 96px;
-  gap: 8px;
+  grid-template-columns: minmax(186px, 1.15fr) 76px minmax(344px, 2.25fr) 124px 94px;
+  gap: 12px;
   align-items: center;
-  min-height: 68px;
-  padding: 12px 14px;
+  min-height: 84px;
+  padding: 14px 16px;
   border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -68,12 +68,12 @@
 .agent-shared-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(154px, 1.05fr) 84px minmax(372px, 2.6fr) 128px 96px;
-  gap: 8px;
+  grid-template-columns: minmax(186px, 1.15fr) 76px minmax(344px, 2.25fr) 124px 94px;
+  gap: 12px;
   align-items: center;
-  min-height: 54px;
+  min-height: 56px;
   margin-top: 4px;
-  padding: 10px 14px;
+  padding: 10px 16px;
   border-radius: 10px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
@@ -115,6 +115,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-wrap: nowrap;
 }
 
 .agent-name {
@@ -122,22 +123,15 @@
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
-}
-
-.agent-sub-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  margin-top: 3px;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 .agent-sub {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   max-width: 100%;
+  margin-top: 2px;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-muted);
@@ -272,13 +266,13 @@ html.not-in-front .refresh-badge::before {
 .quota-cycles {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
 }
 
 .quota-cycle-row {
   display: grid;
-  grid-template-columns: 36px 68px minmax(36px, 1fr) 214px;
+  grid-template-columns: 36px 68px minmax(95px, 1fr) 127px;
   gap: 6px;
   align-items: center;
   line-height: 18px;
@@ -333,17 +327,17 @@ html.not-in-front .refresh-badge::before {
 
 .quota-reset-wrap {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
-  column-gap: 0;
-  row-gap: 1px;
+  column-gap: 6px;
   min-width: 0;
   font-size: 11px;
   line-height: 15px;
+  white-space: nowrap;
 }
 
 .quota-reset {
-  font-size: 11px;
+  font-size: inherit;
   color: var(--text-muted);
   white-space: nowrap;
   flex-shrink: 0;
@@ -388,7 +382,7 @@ html.not-in-front .refresh-badge::before {
 .plan-badge {
   display: inline-block;
   max-width: 100%;
-  padding: 4px 10px;
+  padding: 4px 8px;
   border-radius: 8px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
@@ -736,7 +730,7 @@ html.not-in-front .refresh-badge::before {
   .status-table-head,
   .agent-card,
   .agent-shared-row {
-    grid-template-columns: 158px 84px minmax(254px, 1fr) 122px 96px;
+    grid-template-columns: 186px 76px minmax(280px, 1fr) 118px 94px;
     gap: 8px;
     padding-left: 12px;
     padding-right: 12px;
@@ -745,11 +739,11 @@ html.not-in-front .refresh-badge::before {
   .status-table-head.no-billing,
   .no-billing .agent-card,
   .no-billing .agent-shared-row {
-    grid-template-columns: 164px 86px minmax(280px, 1fr);
+    grid-template-columns: 186px 84px minmax(280px, 1fr);
   }
 
   .quota-cycle-row {
-    grid-template-columns: 36px 68px minmax(38px, 1fr) 128px;
+    grid-template-columns: 36px 68px minmax(48px, 1fr) 126px;
     gap: 6px;
   }
 }
@@ -758,8 +752,8 @@ html.not-in-front .refresh-badge::before {
   .status-table-head,
   .agent-card,
   .agent-shared-row {
-    grid-template-columns: 152px 76px minmax(242px, 1fr) 114px 88px;
-    gap: 6px;
+    grid-template-columns: 166px 64px minmax(230px, 1fr) 106px 92px;
+    gap: 5px;
     padding-left: 10px;
     padding-right: 10px;
   }
@@ -767,11 +761,11 @@ html.not-in-front .refresh-badge::before {
   .status-table-head.no-billing,
   .no-billing .agent-card,
   .no-billing .agent-shared-row {
-    grid-template-columns: 160px 84px minmax(280px, 1fr);
+    grid-template-columns: 166px 76px minmax(260px, 1fr);
   }
 
   .agent-identity {
-    gap: 8px;
+    gap: 6px;
   }
 
   .agent-icon-box {
@@ -784,41 +778,49 @@ html.not-in-front .refresh-badge::before {
     height: 19px;
   }
 
+  .agent-name-row {
+    gap: 4px;
+  }
+
   .agent-name {
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .agent-account {
-    font-size: 11px;
+    font-size: 10.5px;
     padding: 0 5px;
   }
 
   .auth-pill {
-    padding: 0 8px;
-    font-size: 11.5px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .quota-cycle-row {
-    grid-template-columns: 34px 60px minmax(24px, 1fr) 118px;
+    grid-template-columns: 30px 62px minmax(22px, 1fr) 114px;
     gap: 4px;
   }
 
+  .quota-label {
+    font-size: 11px;
+  }
+
   .quota-pct {
-    font-size: 12px;
-  }
-
-  .quota-reset,
-  .quota-forecast {
-    font-size: 10.5px;
-  }
-
-  .plan-badge {
-    padding: 3px 7px;
     font-size: 11.5px;
   }
 
+  .quota-reset-wrap {
+    font-size: 10px;
+    column-gap: 4px;
+  }
+
+  .plan-badge {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
   .billing-text {
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   .billing-text.is-date {
@@ -930,6 +932,8 @@ html.not-in-front .refresh-badge::before {
 
 .talk-head h2 { margin: 0 0 6px; font-size: 15px; font-weight: 700; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 
+.talk-head h2 .meta-chip.account { display: inline-flex; vertical-align: middle; margin-left: 6px; margin-top: -2px; }
+
 .talk-head .node-meta { margin-left: 8px; font-size: 12px; color: var(--text-muted); }
 
 .talk-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
@@ -954,11 +958,13 @@ html.not-in-front .refresh-badge::before {
 
 .job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.collab-win-row { flex-wrap: wrap; gap: 5px 7px; }
+.collab-win-row { flex-direction: column; align-items: stretch; gap: 4px; }
 
-.collab-win-row .job-name { flex: 1 1 120px; }
+.collab-win-head { display: block; font-weight: 600; color: var(--text); line-height: 1.4; overflow-wrap: anywhere; }
 
-.collab-win-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; font-size: 12px; color: var(--text-muted); }
+.collab-win-head .meta-chip.account { display: inline-flex; vertical-align: middle; margin-left: 6px; margin-top: -2px; }
+
+.collab-win-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-width: 0; max-width: 100%; font-size: 12px; color: var(--text-muted); }
 
 .collab-list { display: flex; flex-direction: column; gap: 8px; }
 
@@ -1296,23 +1302,29 @@ pre.boxed {
 
 #view-map .cluster { box-shadow: none; }
 
-/* The name has the first line to itself; everything else sits on the second. */
+/* The name + account badge have the first line; status, model, effort and fold sit on the second. */
 #view-map .main-node, #view-map .child-node { display: block; }
 
-#view-map .main-node { padding: 10px 12px; }
+#view-map .main-node { padding: 8px 12px; }
 
 #view-map .main-node.context-dim { opacity: 0.56; }
 
 #view-map .main-node.context-dim:hover,
 #view-map .main-node.context-dim.selected { opacity: 0.86; }
 
-#view-map .node-name { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+#view-map .node-name { white-space: normal; overflow-wrap: anywhere; line-height: 22px; }
 
-.node-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; min-height: 26px; margin-top: 5px; }
+#view-map .node-name .meta-chip.account { display: inline-flex; vertical-align: middle; margin-left: 6px; margin-top: -2px; }
+
+#view-map .status-pill { height: 22px; }
+
+.node-foot { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; min-width: 0; min-height: 22px; margin-top: 6px; }
 
 .node-foot .report-note { flex-shrink: 0; }
 
 .node-foot .node-meta { flex: 1 1 140px; min-width: 0; color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.node-note { margin-top: 4px; font-size: 11.5px; line-height: 1.4; color: var(--warn-text); overflow-wrap: anywhere; }
 
 .meta-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-width: 0; max-width: 100%; }
 
@@ -1321,7 +1333,7 @@ pre.boxed {
 .meta-chip {
   display: inline-flex;
   align-items: center;
-  height: 20px;
+  height: 22px;
   padding: 0 6px;
   border-radius: 5px;
   border: 1px solid var(--border);
@@ -1331,6 +1343,7 @@ pre.boxed {
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .meta-chip.account {
@@ -1388,18 +1401,18 @@ pre.boxed {
 
 #view-map .main-node.gone { cursor: default; }
 
-#view-map .child-node { padding: 8px 11px; }
+#view-map .child-node { padding: 7px 11px; }
 
 #view-map .child-node.none { cursor: default; color: var(--text-muted); font-size: 12.5px; }
 
 /* 跳转按钮放在窗口名同一行的右上角 */
-.node-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
+.node-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; min-height: 22px; }
 
 .node-head .node-name { flex: 1 1 auto; min-width: 0; }
 
-.node-head .go-btn { margin-top: -2px; }
+.go-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 22px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-subtle); color: var(--text-muted); cursor: pointer; }
 
-.go-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-subtle); color: var(--text-muted); cursor: pointer; }
+.go-btn svg { width: 13px; height: 13px; }
 
 .go-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
 
@@ -1421,7 +1434,9 @@ pre.boxed {
 
 .task-head .kv-grid { margin: 10px 0 0; }
 
-.fold-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-subtle); color: var(--text-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.fold-btn { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; margin-left: auto; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-subtle); color: var(--text-muted); font-size: 11px; line-height: 1; white-space: nowrap; cursor: pointer; }
+
+.fold-btn.icon-only { width: 22px; padding: 0; justify-content: center; }
 
 .fold-btn:hover { background: var(--surface-hover); color: var(--text); }
 
@@ -2003,32 +2018,13 @@ a.provider-chip:hover {
 .provider-dot.unknown { background: var(--text-dim); }
 
 .quota-forecast {
-  font-size: 11px;
-  line-height: 15px;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
   white-space: nowrap;
   flex-shrink: 0;
   color: var(--text-muted);
 }
 
-.quota-reset-wrap .quota-reset + .quota-forecast::before {
-  content: "·";
-  margin: 0 5px;
-  color: var(--text-dim);
-  font-weight: 400;
-}
-
-@media (max-width: 1139px) {
-  .quota-reset-wrap {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .quota-reset-wrap .quota-reset + .quota-forecast::before {
-    content: none;
-    margin: 0;
-  }
-}
-
-.quota-forecast.ok { color: color-mix(in srgb, var(--ok-text) 78%, var(--text-muted)); }
 .quota-forecast.warn { color: var(--warn-text); }
-.quota-forecast.danger { color: var(--danger-text); font-weight: 600; }
+.quota-forecast.danger { color: var(--danger-text); }

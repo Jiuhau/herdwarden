@@ -64,6 +64,20 @@ window.shortModelName = function (model) {
   return full.replace(/^(?:claude-|anthropic\/|openai\/|google\/)(?=.+)/i, '');
 };
 
+// Shared account chip placed right after window/task names.
+window.renderAccountChip = function (account, opts) {
+  if (!account) return '';
+  const escape = (opts && opts.esc) || function (s) {
+    return String(s ?? '').replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  const hl = opts && opts.highlightText;
+  const query = (opts && opts.query) || '';
+  const text = hl ? hl(account, query) : escape(account);
+  return '<span class="meta-chip account" title="' + escape('账号：' + account) + '">' + text + '</span>';
+};
+
 // Shared compact metadata chips for window cards, child windows, background task rows, and detail headers.
 window.renderMetaChips = function (info, opts) {
   const src = info || {};
@@ -77,7 +91,7 @@ window.renderMetaChips = function (info, opts) {
   const paint = function (text) { return hl ? hl(text, query) : escape(text); };
   const chips = [];
   if (src.role) chips.push('<span class="meta-chip role">' + escape(src.role) + '</span>');
-  if (src.account) chips.push('<span class="meta-chip account" title="' + escape('账号：' + src.account) + '">' + paint(src.account) + '</span>');
+  if (src.account) chips.push(window.renderAccountChip(src.account, { esc: escape, highlightText: hl, query: query }));
   if (src.model) {
     const full = String(src.model);
     const short = window.shortModelName(full);
@@ -181,10 +195,17 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
     '</div>';
   }
 
+  function accountChipOf(item) {
+    if (!meta) return '';
+    const info = meta(item);
+    return info && info.account ? window.renderAccountChip(info.account, { esc: esc }) : '';
+  }
+
   function renderAbout(item, opts) {
     if (meta) {
       const info = Object.assign({}, meta(item));
       if (opts && opts.hideWorkspace) info.workspace = '';
+      if (opts && opts.hideAccount) info.account = '';
       return window.renderMetaChips(info, { esc: esc });
     }
     const text = about ? about(item) : '';
@@ -192,7 +213,7 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
   }
 
   function html(item) {
-    return '<header class="talk-head"><div><h2>' + esc(item.name) + '</h2><div class="talk-meta-row">' + badge(asksYou(item) ? '等你回话' : item.status) + renderAbout(item) + '</div></div>' +
+    return '<header class="talk-head"><div><h2>' + esc(item.name) + accountChipOf(item) + '</h2><div class="talk-meta-row">' + badge(asksYou(item) ? '等你回话' : item.status) + renderAbout(item, { hideAccount: true }) + '</div></div>' +
         '<button type="button" class="btn btn-sm btn-primary" data-focus-pane="' + esc(item.id) + '" data-key="detail-go">跳到窗口</button>' +
         '<button type="button" class="icon-close-btn" data-close-window data-key="detail-close" aria-label="关闭详情">✕</button></header>' +
       '<div class="talk-body" data-scroll="talk-' + esc(item.id) + '">' +
@@ -207,9 +228,8 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
     const tells = Array.isArray(data && data.tells) ? data.tells : [];
     const winRows = list.map(function (w) {
       return '<button type="button" class="job-row collab-win-row" data-window="' + esc(w.id) + '" title="' + esc(w.name) + '">' +
-        badge(asksYou(w) ? '等你回话' : w.status) +
-        '<span class="job-name">' + esc(w.name) + '</span>' +
-        '<span class="collab-win-meta">' + renderAbout(w, { hideWorkspace: true }) + '</span>' +
+        '<span class="collab-win-head">' + esc(w.name) + accountChipOf(w) + '</span>' +
+        '<span class="collab-win-meta">' + badge(asksYou(w) ? '等你回话' : w.status) + renderAbout(w, { hideWorkspace: true, hideAccount: true }) + '</span>' +
       '</button>';
     }).join('');
     return '<header class="talk-head"><div><h2>' + esc(workspace) + '</h2>' +

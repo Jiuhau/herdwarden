@@ -25,7 +25,7 @@
       collab: { tells: [], pending: [] },
       sessions: new Map(), lasts: new Map(), accounts: new Map(), models: new Map(), efforts: new Map(), accountsMeta: [],
       liveAt: 0, liveFailed: false,
-      loading: false
+      loading: false, enterPending: false, enteredAt: 0
     }
   };
 
@@ -281,7 +281,7 @@
         '</div>' +
       '</div>' +
       '<div id="mapLayout" class="map-layout">' +
-        '<div id="mapContentArea"><div class="empty-state"><h3>正在读取窗口…</h3></div></div>' +
+        '<div id="mapContentArea"></div>' +
         '<div id="mapDrawerBackdrop" class="drawer-backdrop"></div>' +
         '<aside id="mapInspector" class="inspector" aria-label="详情"></aside>' +
       '</div>';
@@ -417,14 +417,25 @@
     if (host.isActive('map')) host.topbar.set({ pill: pill });
   }
 
+  function beginEnter() {
+    state.map.enterPending = true;
+    state.map.enteredAt = Date.now();
+    if (work.beginEnter) work.beginEnter();
+  }
+
+  function isEnterQuiet() {
+    return Boolean(state.map.enterPending && Date.now() - state.map.enteredAt <= MAP_STALE_MS);
+  }
+
   function updateMapPill() {
     const raw = state.map.raw;
+    const quiet = isEnterQuiet();
     if (!raw) {
-      if (state.map.loadError) {
+      if (state.map.loadError && !quiet) {
         setPill({ text: '数据不可用', tone: 'stale' });
         showMapAlert(state.map.errorMessage || '无法读取窗口关系数据，每 5 秒自动重试。', false);
       } else {
-        setPill({ text: '正在读取数据…', tone: 'loading' });
+        setPill(null);
         hideMapAlert();
       }
       return;
@@ -435,7 +446,10 @@
     const ageMs = hasAt ? Date.now() - at : Infinity;
     const isStale = !hasAt || ageMs > MAP_STALE_MS;
 
-    if (isStale) {
+    if (quiet && (isStale || state.map.loadError)) {
+      setPill(null);
+      hideMapAlert();
+    } else if (isStale) {
       setPill({ text: '数据已过期 · ' + (hasAt ? formatClock(at) + '（' + formatAge(ageMs) + '）' : '时间戳缺失'), tone: 'stale' });
       showMapAlert(
         state.map.loadError
@@ -573,7 +587,6 @@
   function renderWindow(item, visibleKids, q, opts) {
     const acct = (opts && opts.accountFilter) || null;
     const dimmed = Boolean(opts && opts.dimmed);
-    const grouped = Boolean(opts && opts.grouped);
     const allKids = state.map.childrenByMain.get(item.id) || [];
     const allTasks = work.tasksOf(item.session);
     const kids = acct ? allKids.filter(function (k) { return matchesAccount(k.account, acct); }) : allKids;
@@ -584,19 +597,30 @@
       tasks.filter(function (t) { return work.bucket(t) === 'running' || work.bucket(t) === 'queued'; }).length;
     const waiting = kids.filter(function (k) { return k.pending || k.status === '等输入'; }).length +
       tasks.filter(function (t) { return work.bucket(t) === 'review'; }).length;
-    const stats = [running ? '<span class="live-sub">' + running + ' 个运行中</span>' : '', waiting ? '<span class="wait-sub">' + waiting + ' 个待处理</span>' : '',
-      total - running - waiting > 0 ? (total - running - waiting) + ' 个已结束' : ''].filter(Boolean).join(' · ');
-    const chips = window.renderMetaChips(windowMeta(item, { grouped: grouped }), { esc: esc, query: q, highlightText: highlightText });
+    const ended = Math.max(0, total - running - waiting);
+    const detailParts = [
+      running ? running + ' 个运行中' : '',
+      waiting ? waiting + ' 个待处理' : '',
+      ended > 0 ? ended + ' 个已结束' : ''
+    ].filter(Boolean).join(' · ');
+    const foldTitle = (open ? '收起' : '展开子任务') + (detailParts ? '（' + detailParts + '）' : '');
+    const who = knownAccountCommand(item.account) || item.client || '未知';
+    const accountChip = window.renderAccountChip(who, { esc: esc, query: q, highlightText: highlightText });
+    const chips = window.renderMetaChips({ model: item.model, effort: item.effort }, { esc: esc, query: q, highlightText: highlightText });
+    const note = windowNote(item);
+    const noteHtml = note ? '<div class="node-note" title="' + esc(note) + '">' + esc(note) + '</div>' : '';
+    const nameTitle = item.hasWorkspace ? ' title="' + esc(item.workspace) + '"' : '';
     const foldBtn = total
-      ? '<button type="button" class="fold-btn" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" data-key="fold-' + esc(item.id) + '" title="' + (open ? '收起' : '展开子任务') + '">' +
-          '<span>' + stats + '</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>'
+      ? '<button type="button" class="fold-btn' + (running ? '' : ' icon-only') + '" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" aria-label="' + esc(foldTitle) + '" data-key="fold-' + esc(item.id) + '" title="' + esc(foldTitle) + '">' +
+          (running ? '<span class="live-sub">' + running + ' 个运行中</span>' : '') +
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>'
       : '';
     return '<article class="cluster' + (open ? '' : ' collapsed') + '">' +
       '<div class="main-node' + chosen(item) + (dimmed ? ' context-dim' : '') + '" data-window="' + esc(item.id) + '" data-key="win-' + esc(item.id) + '" tabindex="0">' +
-        '<div class="node-head"><div class="node-name">' + highlightText(item.name, q) + '</div>' + goButton(item) + '</div>' +
+        '<div class="node-head"><div class="node-name"' + nameTitle + '>' + highlightText(item.name, q) + accountChip + '</div>' + goButton(item) + '</div>' +
         '<div class="node-foot">' +
           renderStatusBadge(asksYou(item) ? '等你回话' : item.status) + chips + renderReport(item) + foldBtn +
-        '</div></div>' +
+        '</div>' + noteHtml + '</div>' +
       (total && open ? '<div class="children-branch"><ul class="tree-list">' + (visibleKids.map(function (kid) { return renderChild(kid, q); }).join('') + work.rows(tasks, q, item.session, acct) ||
         '<li class="tree-item"><div class="child-node none">无匹配的子任务</div></li>') + '</ul></div>' : '') +
     '</article>';
@@ -604,15 +628,15 @@
 
   function renderChild(kid, q) {
     const who = knownAccountCommand(kid.account) || kid.client || '未知';
+    const accountChip = window.renderAccountChip(who, { esc: esc, query: q, highlightText: highlightText });
     const chips = window.renderMetaChips({
       role: '子窗',
-      account: who,
       model: kid.model,
       effort: kid.effort
     }, { esc: esc, query: q, highlightText: highlightText });
     return '<li class="tree-item">' +
       '<div class="child-node' + chosen(kid) + '" data-window="' + esc(kid.id) + '" data-key="win-' + esc(kid.id) + '" tabindex="0">' +
-        '<div class="node-head"><div class="node-name">' + highlightText(kid.name, q) + '</div>' + goButton(kid) + '</div>' +
+        '<div class="node-head"><div class="node-name">' + highlightText(kid.name, q) + accountChip + '</div>' + goButton(kid) + '</div>' +
         '<div class="node-foot">' + renderStatusBadge(kid.status) + chips + renderReport(kid) + '</div>' +
       '</div></li>';
   }
@@ -770,9 +794,10 @@
     }
     if (!state.map.raw) {
       updateMapPill();
-      work.paint(m.contentArea, (state.map.loadError
+      const showError = Boolean(state.map.loadError) && !isEnterQuiet();
+      work.paint(m.contentArea, (showError
         ? '<div class="empty-state"><h3>窗口暂时读不到</h3><p>' + esc(state.map.errorMessage || '读到后会自动显示。') + '</p></div>'
-        : '<div class="empty-state"><h3>正在读取窗口…</h3></div>') + (state.map.roleFilter === 'all' ? work.strays(new Set(), false, state.map.search.trim().toLowerCase(), state.map.accountFilter) : '') + work.limitNote());
+        : '') + (state.map.roleFilter === 'all' ? work.strays(new Set(), false, state.map.search.trim().toLowerCase(), state.map.accountFilter) : '') + work.limitNote());
       renderPane();
       return;
     }
@@ -819,6 +844,7 @@
     try {
       const res = await apiGet('/api/window-map' + (live ? '?live=1' : ''));
       if (request !== mapRequest) return;
+      if (live) state.map.enterPending = false;
       if (res && res.ok && res.payload) {
         const fallback = live && res.source !== 'live';
         if (fallback) state.map.liveFailed = true;
@@ -833,7 +859,10 @@
       }
     } catch (_) {
       if (request !== mapRequest) return;
-      if (live) state.map.liveFailed = true;
+      if (live) {
+        state.map.enterPending = false;
+        state.map.liveFailed = true;
+      }
       state.map.loadError = 'network';
       state.map.errorMessage = '读取窗口数据失败，稍后自动重试。';
       updateMapPill();
@@ -1011,7 +1040,7 @@
       map: {
         topbar: topbar,
         topbarClick: function (e) { if (e.target.closest('#topRefreshMapBtn')) refresh(); },
-        enter: function () { fetchWindowMap(false); work.load(); },
+        enter: function () { beginEnter(); fetchWindowMap(false); work.load(); },
         refresh: refresh,
         escape: escape,
         key: slash,
@@ -1032,10 +1061,14 @@
       host.todo.onClick(work.todoClick);
     },
     start: function () {
+      if (state.page === 'map') beginEnter();
       fetchWindowMap(false);
       work.init();
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && state.page === 'map') fetchWindowMap(false);
+        if (!document.hidden && state.page === 'map') {
+          beginEnter();
+          fetchWindowMap(false);
+        }
       });
       setInterval(function () {
         if (!document.hidden && !mapInFlight) fetchWindowMap(false);
