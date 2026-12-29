@@ -1274,6 +1274,11 @@ pre.boxed {
 /* 外壳给每页限宽 1280，只对这一页放开；大段文字自己限行宽 */
 #view-dispatch { max-width: 2400px; }
 
+.dispatch-section .timer-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.dispatch-section .timer-form { margin-top: 12px; }
+.dispatch-section .timer-form summary { cursor: pointer; }
+.dispatch-section .timer-form textarea { flex-basis: 100%; min-height: 75px; }
+.dispatch-section .timer-row :is(input:not([type=checkbox]), textarea, select) { max-width: 100%; padding: 6px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 .dispatch-section { margin: 0 0 26px; }
 
 .dispatch-section h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--text); }

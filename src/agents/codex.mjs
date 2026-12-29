@@ -133,6 +133,7 @@ export default {
   integration: { id: 'codex' },
 
   background: {
+    wakeArgs: ['exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', 'model_reasoning_effort=low', 'Reply-only-OK-without-tools'],
     base: 'codex', entry: 'cmd', args: [], mode: 'full-access', realTested: false,
     // 立即打断在 Codex 上等于停掉当前轮再开一轮
     tiers: { now: 'restart', step: 'step', restart: 'restart' },

@@ -72,6 +72,7 @@ export default {
   integration: { id: 'claude' },
 
   background: {
+    wakeArgs: ['-p', '--no-session-persistence', '--max-turns', '1', '--tools', '', 'Reply-only-OK-without-tools'],
     base: 'claude', entry: 'ps1', accountEnv: 'CLAUDE_ACCOUNT', args: [], mode: 'bypassPermissions', realTested: true,
     tiers: { now: 'now', step: 'step', restart: 'restart' },
     takeover: (t) => ['--resume', t.sessionId],

@@ -7,7 +7,7 @@ if (window.Console) window.Console.register('herdwarden', function (host) {
   const DATA = '/api/plugins/' + ID + '/data/';
   const POLL_MS = 1000;
   // 页面脚本里归管家管的接口；别的（复制、状态等）照旧走中控台
-  const OURS = /^\/api\/(refresh|order|open-verification|tasks(\/|\?|$)|window-map|window-talk|focus-window|dispatch|board(\/|\?|$)|access\/(dispatch|restore-schedule)|notices\/)/;
+  const OURS = /^\/api\/(refresh|order|open-verification|tasks(\/|\?|$)|window-map|window-talk|focus-window|dispatch|cron$|wakeup$|board(\/|\?|$)|access\/(dispatch|restore-schedule)|notices\/)/;
 
   let quota = { agents: [], pending: false, statusText: '正在读取状态…' };
   const seen = { epoch: null, quota: null, tasks: null };

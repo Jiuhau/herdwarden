@@ -34,6 +34,8 @@ const HELP = `用法：node scheduler/cli.mjs <命令> [参数] [--json]
   patrol-send [on|off]      巡查真的发消息，默认开；关着只记录本来会做什么
   patrol-compare [--since 时间] [--agy-log 文件]    巡查记的「本来会提醒」和公共钩子实际提醒逐条对比
 派活
+  cron list | cron add --expr "0 8 * * 1-5" --name 名 --category 类别 --difficulty easy|normal|hard --cwd 绝对目录 --prompt 文字
+  cron update 编号 [同新增参数] | cron enable|disable|remove|run-now 编号
   options [--category 类别] [--difficulty 难度]       可用名单：AI、账号、模型、档位、额度、拒绝记录，后面列有哪些类别；写了类别带上看板现在的先后
   dispatch --name 名 --category 类别 --difficulty easy|normal|hard --cwd 目录 (--prompt 文字 | --prompt-file 文件)
            --client AI --model 模型 --effort 档位|none --by user|main --reason 理由
@@ -70,7 +72,7 @@ const HELP = `用法：node scheduler/cli.mjs <命令> [参数] [--json]
   pause 账号 --reason 理由    unpause 账号`;
 
 const { values: v, positionals: [cmd, ...rest] } = parseArgs({ allowPositionals: true, options: Object.fromEntries([
-  ...['cross-review', 'cross_review', 'name', 'category', 'cwd', 'prompt', 'prompt-file', 'client', 'model', 'effort', 'by', 'reason', 'account', 'quote', 'retry-of', 'parent', 'parent-name', 'request-id', 'status', 'wait', 'limit', 'before', 'text', 'tier', 'why', 'response', 'from', 'to', 'to-name', 'task', 'scope', 'part', 'done-by', 'prompt-added', 'void', 'parent-client', 'to-client', 'segment', 'out', 'verdict', 'cause', 'detail', 'done-client', 'done-model', 'done-effort', 'since', 'agy-log', 'difficulty'].map((k) => [k, { type: 'string' }]),
+  ...['cross-review', 'cross_review', 'expr', 'name', 'category', 'cwd', 'prompt', 'prompt-file', 'client', 'model', 'effort', 'by', 'reason', 'account', 'quote', 'retry-of', 'parent', 'parent-name', 'request-id', 'status', 'wait', 'limit', 'before', 'text', 'tier', 'why', 'response', 'from', 'to', 'to-name', 'task', 'scope', 'part', 'done-by', 'prompt-added', 'void', 'parent-client', 'to-client', 'segment', 'out', 'verdict', 'cause', 'detail', 'done-client', 'done-model', 'done-effort', 'since', 'agy-log', 'difficulty'].map((k) => [k, { type: 'string' }]),
   ...['json', 'relay-test', 'simulate', 'force', 'mine', 'all', 'for-user', 'company-confirmed', 'list', 'process', 'help', 'plan', 'allow-misfit', 'by-difficulty', 'by-account'].map((k) => [k, { type: 'boolean' }]),
   ['path', { type: 'string', multiple: true }], ['tag', { type: 'string', multiple: true }], ['device', { type: 'string', multiple: true }]]) });
 const settings = loadSettings();
@@ -108,6 +110,14 @@ const boardText = (b) => !b?.lanes ? '' : '\n\n类别：' + b.lanes.map((l) => l
     + b.skipped.map((x) => `\n  跳过 ${x.account}：${x.why}`).join(''));
 
 const commands = {
+  async cron() {
+    const [action = 'list', id] = rest;
+    if (action !== 'list') await inTask();
+    const { expr, name, category, difficulty, cwd } = v;
+    const prompt = v['prompt-file'] ? fs.readFileSync(v['prompt-file'], 'utf8') : v.prompt;
+    const result = await call('cron', { action, id, expr, name, category, difficulty, cwd, prompt });
+    return [result, data => JSON.stringify(data, null, 2)];
+  },
   async guard() { const { stamp } = await import('./lib/serve.mjs'); process.exitCode = await guard(settings, stamp); },
   async serve() { const { serve } = await import('./lib/serve.mjs'); await serve(settings); },
   async start() {

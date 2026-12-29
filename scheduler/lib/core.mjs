@@ -1,5 +1,6 @@
 // 调度核心：纯规则，没有 AI。派活、插话、停、续、收件箱、拒绝记录、重启核对、接管准备。
 import { reviewConfig, reviewOptions, reviewPrompt, parseReview, fixPrompt, active, waiting as reviewWaiting, stateOf, saveReview, summaryOf } from './cross-review.mjs';
+import { Schedules } from './cron.mjs';
 import fs from 'node:fs';
 import { verifyQuotaConsent, verifyNamedModel, claimQuotaConsent, registry } from './shared.mjs';
 import { subagentsOf } from './subagents.mjs';
@@ -80,8 +81,11 @@ export class Scheduler {
     Object.assign(this, { settings, notifier, now, env, log, onFatal, readQuotaUser, quotaConsentRoot });
     this.freeMemoryMB = freeMemoryMB ?? (() => { const b = os.freemem(); return Number.isFinite(b) && b >= 0 ? Math.floor(b / 1_048_576) : null; });
     this.unlock = lock(settings, 'scheduler');
-    try { this.store = new Store(settings.db, { now }); }
-    catch (e) { this.unlock(); throw e; }
+    try {
+      this.store = new Store(settings.db, { now });
+      this.schedules = new Schedules(this, { lineFor: a => this.#line(a), unloaded: this.#unloaded });
+    }
+    catch (e) { this.store?.close(); this.unlock(); throw e; }
     this.outbox = new Outbox({ store: this.store, notifier, settings, now, log, transfer: (x) => this.transfer(x), clientOf: (id) => this.#clientOf(id) });
     this.accounts = new Accounts(settings, { now, listModels });
     this.accounts.onModels = () => { this.pump(); };
@@ -229,6 +233,7 @@ export class Scheduler {
     for (const t of this.#release.values()) clearTimeout(t);
     for (const t of this.#retryTimers.values()) clearTimeout(t);
     while (this.#ticking || this.#reviving) await sleep(25);
+    await Promise.allSettled(this.schedules.wake.active.values());
     await this.#sampling;
     await this.#pumping;
     await Promise.allSettled([...this.#locks.values()]);
@@ -1843,7 +1848,10 @@ export class Scheduler {
 
   // 先落库再通知，通知失败也不丢
   #inbox(task, run, kind, summary, self = false, permission_id = null, poke = true) {
-    const id = this.store.insert('inbox', { task: task.id, run: run?.id ?? null, kind, summary, permission_id, at: this.now(), notified: self ? 'self' : null });
+    // 定时任务没有主窗。只走待处理的用户通知，避免再给虚拟主窗发一次。
+    const scheduled = task.request_id?.startsWith('cron:') && task.parent.startsWith('cron-');
+    const id = this.store.insert('inbox', { task: task.id, run: run?.id ?? null, kind, summary, permission_id,
+      for_user: scheduled ? 1 : 0, at: this.now(), notified: self || scheduled ? 'self' : null });
     this.store.event(task.id, 'inbox', { id, kind });
     if (this.#ready && !self && poke) this.outbox.poke(this.store.task(task.id).parent);
     return id;
@@ -2359,12 +2367,16 @@ export class Scheduler {
   }
 
   // ---- 巡检、后台掉线、重启核对 ----
+  cron(args) { return this.schedules.command(args); }
+  wakeup(args) { return this.schedules.wake.command(args); }
+
   async tick() {
     if (this.#ticking || this.#closing) return;
     this.#ticking = true;
     try {
       if (!this.engine?.up) return await this.#revive();
       if (!this.#ready) return;
+      await this.schedules.tick().catch(e => this.fault('定时任务检查失败', e));
       // 一个任务核对出错，不耽误别的
       for (const run of this.store.openRuns()) await this.#check(run).catch((e) => this.fault('核对任务出错', e));
       // 那一轮已经结束、话却还没定下来的（比如安排了自动再续又没续成），在这里定
