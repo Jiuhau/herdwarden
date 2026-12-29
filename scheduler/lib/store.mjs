@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, task TEXT, at INTEGER
 CREATE INDEX IF NOT EXISTS events_task ON events(task,seq);`;
 
 // 后来加的列：老库打开时补上
+const PENDING_REVIEW = "cross_review IS NOT NULL AND json_extract(cross_review,'$.stage') IN ('reviewing','fixing')";
 const ADDED = [
+  ['tasks', 'cross_review TEXT'], ['tasks', 'review_of TEXT'],
   ...['generation TEXT','agent TEXT','session TEXT','phase TEXT','message_id TEXT','turn TEXT','cursor TEXT',
     'seq INTEGER DEFAULT 0','terminal TEXT','background TEXT','retry_at INTEGER','retry INTEGER DEFAULT 0','prompt TEXT','stopping TEXT'].map(col => ['runs', col]),
   ['permissions','agent TEXT'], ['inbox','permission_id TEXT'], ['inbox','user_tries INTEGER DEFAULT 0'], ['inbox','user_next INTEGER'],
@@ -60,7 +62,8 @@ export class Store {
     this.db.exec('CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY,text TEXT,tries INTEGER,next INTEGER)');
     this.cache = new Map();
     this.tx(() => {
-    for (const [table, col] of ADDED) if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col.split(' ')[0])) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+      for (const [table, col] of ADDED) if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col.split(' ')[0])) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col}`);
+      this.db.exec('CREATE INDEX IF NOT EXISTS pending_reviews ON tasks(id) WHERE ' + PENDING_REVIEW);
     });
   }
   close() { this.db.close(); }
@@ -87,6 +90,7 @@ export class Store {
   task = (id) => this.get('SELECT * FROM tasks WHERE id=?', id);
   openRun = (task) => this.get('SELECT * FROM runs WHERE task=? AND ended_at IS NULL', task);
   lastRun = (task) => this.get('SELECT * FROM runs WHERE task=? ORDER BY n DESC LIMIT 1', task);
+  pendingReviews = () => this.all('SELECT id FROM tasks WHERE ' + PENDING_REVIEW);
   openRuns = () => this.all('SELECT * FROM runs WHERE ended_at IS NULL');
   handoffs = (task) => this.get("SELECT COUNT(*) n FROM runs WHERE task=? AND end_reason='continued'", task).n;
   session = (task) => this.get('SELECT session_id FROM sessions WHERE task=?', task)?.session_id ?? null;
@@ -158,6 +162,9 @@ export class Store {
 export function statusOf(store, task, { now = Date.now(), quietMs = 9e5, backendUp = true, waitingFor = null, heldBy = () => null, verifyMs = null } = {}) {
   const run = store.lastRun(task.id);
   const base = { since: run?.ended_at ?? run?.started_at ?? task.created_at };
+  const review = task.cross_review && JSON.parse(task.cross_review);
+  if (run?.ended_at && run.end_reason === 'done' && ['reviewing', 'fixing'].includes(review?.stage))
+    return { ...base, code: 'running', label: review.stage === 'reviewing' ? '交叉审阅中' : '等待返修' };
   if (store.takenOver(task.id)) return { ...base, code: 'taken-over', label: '已接管到终端' };
   // 续接文件写好了在等条件：任务没结束，还在排队
   if (run?.end_reason === 'continued') {

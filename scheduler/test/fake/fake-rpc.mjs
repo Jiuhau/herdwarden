@@ -12,7 +12,14 @@ let pending = null, turns = 0;
 const redline = (t) => /到红线了/.test(t);
 const sleepOf = (t) => /LONG/.test(t) && !/续接说明：/.test(t) ? 60_000 : Number(/SLOW (\d+)/.exec(t)?.[1] ?? 0) * 1000;
 const writeHandoff = () => fs.writeFileSync(process.env.AGENT_TASK_HANDOFF, '目标甲，还差丙\n【续接】\n');
-const reply = (t) => redline(t) ? '写好了续接文件' : /LONG/.test(t) ? 'LONG-DONE' : /WORK/.test(t) ? (fs.existsSync(path.join(dir, 'no-quota')) ? 'You have exhausted your quota. Quota will reset at 7pm.' : 'WORK-DONE') : t.startsWith('UNEXECUTED-LEGACY') ? '这次任务尚未完成，文件修改和测试结果均未产出。' : t.startsWith('UNEXECUTED-RESUME') ? '当前会话无法调用本机命令，因此卡在第一步。没有实际命令执行，也就没有报错原文。' : /CLIENT-ERROR/.test(t) ? '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n' : /QUOTA/.test(t) ? 'You have exhausted your quota. Quota will reset at 7pm.' : /REFUSE/.test(t) ? '【拒绝】整项：这属于安全限制' : 'FAKE-' + kind.toUpperCase() + ' ' + t.slice(0, 80);
+function reviewReply(text) {
+  const round = /只读交叉审阅，第(\d+)轮/.exec(text)?.[1];
+  if (!round || /REFUSE|LONG/.test(text)) return null;
+  if (/MOCK_BAD/.test(text)) return '无法核对';
+  if (/MOCK_ALWAYS/.test(text) || (/MOCK_FIX/.test(text) && round === '1')) return '补上边界测试\nREVIEW_VERDICT: REVISE';
+  return '核过测试\nREVIEW_VERDICT: PASS';
+}
+const reply = (t) => reviewReply(t) ?? (redline(t) ? '写好了续接文件' : /LONG/.test(t) ? 'LONG-DONE' : /WORK/.test(t) ? (fs.existsSync(path.join(dir, 'no-quota')) ? 'You have exhausted your quota. Quota will reset at 7pm.' : 'WORK-DONE') : t.startsWith('UNEXECUTED-LEGACY') ? '这次任务尚未完成，文件修改和测试结果均未产出。' : t.startsWith('UNEXECUTED-RESUME') ? '当前会话无法调用本机命令，因此卡在第一步。没有实际命令执行，也就没有报错原文。' : /CLIENT-ERROR/.test(t) ? '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n' : /QUOTA/.test(t) ? 'You have exhausted your quota. Quota will reset at 7pm.' : /REFUSE/.test(t) ? '【拒绝】整项：这属于安全限制' : 'FAKE-' + kind.toUpperCase() + ' ' + t.slice(0, 80));
 const textOf = (items) => (items ?? []).map((p) => p.text ?? '').join('');
 // TERMCHECK：照 ACP 的规矩办——客户端说它代跑终端（clientCapabilities.terminal）就请它代跑，说不代跑就自己起子进程。
 // 真的 Kimi 也是这么分的。起出来的进程把自己的落点写成报告，用例据此看它到底在谁名下。

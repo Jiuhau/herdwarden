@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 后台任务的 MCP 服务 agent_tasks。标准输入输出，只转调本机接口；主窗是谁由这里自己认，不让 AI 填。
+import { reviewSchema, reviewConfig } from './lib/cross-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -31,7 +32,7 @@ export const TOOLS = [
   tool('options', '列出现在能派的 AI、账号、模型、档位、额度和拒绝记录，型号后面标着档。派活前先看。', { category: str('任务类别，写 lanes 里的名字，会带上推荐顺序和同类的拒绝记录'), difficulty: str('难度，连 category 一起写就按看板推荐账号', { enum: Object.keys(DIFFICULTIES) }), client: str('只看某一家'),
     equally_suitable: { type: 'array', minItems: 2, uniqueItems: true, items: { type: 'string', enum: Object.keys(adapters) }, description: '几家同等合适、想按额度挑时填，回里面额度最多的那个号' } }),
   tool('dispatch', `派一个后台任务，不开窗口。难度、AI、模型、档位必须写明。先按中控台派活操作指南${GUIDE ? `（${GUIDE}）` : ''}选型表定档，攻坚档只给难活。做完会通知本窗。`, {
-    request_id: REQ, name: str('任务名，一眼看出做什么'), category: str('任务类别，写 options 里 lanes 的名字'), difficulty: DIFFICULTY, prompt: str('任务正文，和 prompt_file 二选一'), prompt_file: str('任务正文所在文件的绝对路径'), cwd: str('工作目录绝对路径'),
+    cross_review: reviewSchema, request_id: REQ, name: str('任务名，一眼看出做什么'), category: str('任务类别，写 options 里 lanes 的名字'), difficulty: DIFFICULTY, prompt: str('任务正文，和 prompt_file 二选一'), prompt_file: str('任务正文所在文件的绝对路径'), cwd: str('工作目录绝对路径'),
     client: str('哪家 AI，照 options'), model: str('模型，照 options'), effort: str('档位，不分档位写 none'), chosen_by: str('user 用户点名，main 本窗指定', { enum: ['user', 'main'] }), reason: str('选它的理由'),
     user_quote: str(QUOTE_HELP), account: str('账号，不写就在同家自动号里挑额度多的'), allow_skip: { type:'boolean', description: SKIP_HELP }, allow_misfit: MISFIT, company_confirmed: { type: 'boolean', description: '用户本次确认过用公司号才填 true' },
     paths: list('会改的目录或文件，和别的任务撞了会排队'), devices: list('要用的模拟器，如 ld3，同一台会排队；只登记，不代为领用'), retry_of: str('换人重派时（拒绝、没做成、外部原因）填原任务编号。原任务有拒绝记录时，公司号可直接当后备，不用确认'), why: why('带 retry_of 时填，为什么换人重派'), why_detail: WHY_DETAIL }, ['request_id', 'name', 'category', 'difficulty', 'cwd', 'client', 'model', 'effort', 'chosen_by', 'reason']),
@@ -40,9 +41,9 @@ export const TOOLS = [
     notice: { type: 'integer', minimum: 1, description: '填 inbox 的 background 编号，收下结果并停进程' } }, ['task']),
   tool('say', '插话，已结束则续跑', { task: ID, text: str('内容'), tier: str('now 立即，step 当前步骤后（默认），restart 停下再续', { enum: TIERS }), request_id: REQ, why: why('任务已结束、这句话会让它返工时填，为什么返工'), why_detail: WHY_DETAIL }, ['task', 'text', 'request_id']),
   tool('stop', '停任务并清进程', { task: ID, why: str('原因') }, ['task']),
-  tool('reassign', '改派：把还在排队、没开跑的任务换成别的 AI、模型或档位，也能改类别，任务内容和排队位置不变。把关同派活。', { task: ID, category: str('改成哪类，同 dispatch'), difficulty: str('活的难度，同 dispatch', { enum: Object.keys(DIFFICULTIES) }), client: str('换成哪家 AI，照 options'), model: str('模型'), effort: str('档位，不分档位写 none'),
-    account: str('同 dispatch'), chosen_by: str('同 dispatch', { enum: ['user', 'main'] }), reason: str('为什么换'), user_quote: str('同 dispatch'),
-    allow_skip: { type:'boolean', description: '同 dispatch' }, allow_misfit: { type: 'boolean', description: '同 dispatch' }, company_confirmed: { type: 'boolean', description: '同 dispatch' } }, ['task', 'difficulty', 'client', 'model', 'effort', 'chosen_by', 'reason']),
+  tool('reassign', '改派未开跑的任务，保留内容和排队位置。参数和把关同 dispatch。', { task: ID, category: str('改成哪类，同 dispatch'), difficulty: str('活的难度，同 dispatch', { enum: Object.keys(DIFFICULTIES) }), client: str('换成哪家 AI，照 options'), model: str('模型'), effort: str('档位，不分档位写 none'),
+    account: { type: 'string' }, chosen_by: { type: 'string', enum: ['user', 'main'] }, reason: str('为什么换'), user_quote: { type: 'string' },
+    allow_skip: { type: 'boolean' }, allow_misfit: { type: 'boolean' }, company_confirmed: { type: 'boolean' } }, ['task', 'difficulty', 'client', 'model', 'effort', 'chosen_by', 'reason']),
   tool('merge', '合并：把还在排队的任务并进另一个任务。目标在排队就并进正文，目标在跑就作为补充说明发给它。被并的任务撤掉，显示已合并。', { from: str('要并掉的排队任务编号'), into: str('并进哪个任务'), note: str('为什么合并，一句话') }, ['from', 'into']),
   tool('resume', '让已结束的任务在原会话里接着做。', { task: ID, text: str('要它做什么，不写就是接着做完'), request_id: REQ, why: why('为什么要接着做'), why_detail: WHY_DETAIL }, ['task', 'request_id']),
   tool('inbox', '本窗未读消息，ack 签收，for_user 转用户并弹通知。', { ack: { type: 'array', items: { type: 'integer' }, description: '签收编号' }, for_user: { type: 'integer', description: '转交编号' }, all: { type: 'boolean', description: '含已读' } }),
@@ -62,6 +63,7 @@ export function check(schema, args) {
   for (const [k, v] of Object.entries(args)) {
     const p = Object.hasOwn(schema.properties, k) ? schema.properties[k] : null;
     if (!p) throw new Error(`没有参数 ${k}，能用的：${Object.keys(schema.properties).join('、')}`);
+    if (k === 'cross_review' && Array.isArray(p.type)) { reviewConfig(v); continue; }
     if (!fits(v, p.type) || (p.items && !v.every((x) => fits(x, p.items.type))) || (p.minimum !== undefined && v < p.minimum) || (p.minItems && v.length < p.minItems)) throw new Error(`参数 ${k} 要${NAMES[p.type]}${p.minItems ? `，至少 ${p.minItems} 个` : ''}`);
     const allowed = p.items?.enum;
     if (allowed && !v.every((x) => allowed.includes(x))) throw new Error(`参数 ${k} 里只能填 ${allowed.join('、')}`);
@@ -72,7 +74,7 @@ export function check(schema, args) {
 const brief = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
 const tidy = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length)));
 const time = (t) => t ? new Date(t).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' }) : null;
-const row = (t) => tidy({ task: t.id.slice(0, 8), name: t.name, status: t.status.label + (t.status.quiet ? `（${t.status.note}）` : ''), waiting_for: t.status.waitingFor ?? t.status.held, ai: [t.account, t.model, t.effort].filter(Boolean).join('/'), continued: t.handoffs || null, unread: t.unread || null });
+const row = (t) => tidy({ cross_review: t.cross_review, review_of: t.review_of, task: t.id.slice(0, 8), name: t.name, status: t.status.label + (t.status.quiet ? `（${t.status.note}）` : ''), waiting_for: t.status.waitingFor ?? t.status.held, ai: [t.account, t.model, t.effort].filter(Boolean).join('/'), continued: t.handoffs || null, unread: t.unread || null });
 const models = (o, mark = () => '') => o.models.map((m) => modelText(m) + mark(m));
 /** 派活被退回时给 AI 看的话：原因，加现在可用的名单，点名才用、要确认、低额度的都标着。 */
 export const rejected = (e) => String(e?.message || e) + (e?.options?.length ? '\n现在可用：' + e.options.map((o) => {
@@ -139,7 +141,7 @@ export function createTools({ readHandoff = readPending, settings = loadSettings
       const who = await me();
       if (!a.prompt === !a.prompt_file) throw new Error('prompt 和 prompt_file 写一个');
       for (const k of ['cwd', 'prompt_file']) if (a[k] && !path.isAbsolute(a[k])) throw new Error(`${k} 要写绝对路径`);
-      const t = await call('dispatch', { requestId: a.request_id, shell: SHELL, difficulty: a.difficulty, allowMisfit: a.allow_misfit, parent: who.sessionId, parentName: who.name, parentClient: who.client, name: a.name, category: a.category, prompt: a.prompt ?? fs.readFileSync(a.prompt_file, 'utf8'), cwd: a.cwd,
+      const t = await call('dispatch', { cross_review: a.cross_review, requestId: a.request_id, shell: SHELL, difficulty: a.difficulty, allowMisfit: a.allow_misfit, parent: who.sessionId, parentName: who.name, parentClient: who.client, name: a.name, category: a.category, prompt: a.prompt ?? fs.readFileSync(a.prompt_file, 'utf8'), cwd: a.cwd,
         client: a.client, model: a.model, effort: a.effort, account: a.account, chosenBy: a.chosen_by, reason: a.reason, userQuote: a.user_quote, allowSkip: a.allow_skip, companyConfirmed: a.company_confirmed, paths: a.paths, devices: a.devices,
         why: a.why, whyDetail: a.why_detail, retryOf: a.retry_of && (await call('show', { task: a.retry_of })).id });
       return { ...row(t), ...(t.warning ? { warning: t.warning } : {}), ...(t.reminder ? { reminder: t.reminder } : {}), ...unchecked(t), ...stale(a, t), ...(t.duplicate ? { note: '这个请求已经派过，没有重派' } : {}) };
@@ -166,7 +168,7 @@ export function createTools({ readHandoff = readPending, settings = loadSettings
       const who = notice !== undefined ? await me() : await insideTask() ? null : await identify().catch(() => null);
       if (notice !== undefined) await call('collect', { task: id, notice, by: who.sessionId });
       const r = await call('result', { task: id, ack: who?.sessionId });
-      const text = r.text ?? '', size = text.length, head = { ...tidy({ task: r.task.slice(0, 8), name: r.name, status: r.status.label, detail: brief(r.detail, 400), renewals: r.renewals }), chars: size };
+      const text = r.text ?? '', size = text.length, head = { ...tidy({ cross_review: r.cross_review, review_of: r.review_of, task: r.task.slice(0, 8), name: r.name, status: r.status.label, detail: brief(r.detail, 400), renewals: r.renewals }), chars: size };
       if (offset !== undefined) return { ...head, offset, text: text.slice(offset, offset + PAGE), ...(offset + PAGE < size ? { next_offset: offset + PAGE } : {}) };
       return size <= HEAD + TAIL + 300 ? { ...head, text } : { ...head, text: `${text.slice(0, HEAD)}\n…（中间省略 ${size - HEAD - TAIL} 字，用 result 的 offset=${HEAD} 取）…\n${text.slice(-TAIL)}` };
     },
