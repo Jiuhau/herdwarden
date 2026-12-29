@@ -6,9 +6,11 @@ import { canonicalClient } from './agents-registry.mjs';
 import { realHerdr } from './herdr-real.mjs';
 import {spawnSync} from 'node:child_process';
 
+// 读缓冲区最底下的 40 行，不能用 --source visible：用户往上翻着看历史时，它给的是翻到的那一段，看不到输入框，
+// 会一直报「输入框无法核实为空」（2026-12-29 两次交接旧窗因此没及时关）。停在底部时两者一字不差。
 export function visibleScreen(pane, env = process.env, ansi = false) {
   const real=realHerdr(env,'herdr');
-  const r=spawnSync(real.bin, ['pane','read',pane,'--source','visible','--lines','40',...(ansi?['--ansi']:[])],
+  const r=spawnSync(real.bin, ['pane','read',pane,'--source','recent','--lines','40',...(ansi?['--ansi']:[])],
     {...(real.managed && {env:real.env}),encoding:'utf8',windowsHide:true,timeout:5000});
   return r.status === 0 ? r.stdout : null;
 }

@@ -55,7 +55,7 @@ export function agyHandoffDelivery({ to, name, herdr, check, combined = false, f
     const state = agent();
     if (!allowFocused && state.focused !== false || !['idle', 'done'].includes(state.agent_status) ||
         state.interactive_ready !== true ||
-        !agentOf(to.client).window.composer.idle(herdr('agent', 'read', to.paneId, '--source', 'visible'))) {
+        !agentOf(to.client).window.composer.idle(herdr('agent', 'read', to.paneId, '--source', 'recent', '--lines', '40'))) {
       throw Error('agy 续窗非空闲、已被聚焦或不能确认输入框为空，未提交');
     }
     const { records, messages } = history();
