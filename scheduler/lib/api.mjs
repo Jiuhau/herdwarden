@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Rejected } from './accounts.mjs';
 
 // 对外的操作名 → 核心方法。不在这里的一律 404。
-export const OPS = { relay: 'quotaRelay', 'relay-snapshot': 'relaySnapshot', health: 'health', options: 'options', 'board-advice': 'boardAdvice', dispatch: 'dispatch', list: 'list', show: 'detail', result: 'result', process: 'process', say: 'message', stop: 'stopTask', collect: 'collectResult', reassign: 'reassign', merge: 'merge', resume: 'resume', permit: 'permit',
+export const OPS = { cron: 'cron', wakeup: 'wakeup', relay: 'quotaRelay', 'relay-snapshot': 'relaySnapshot', health: 'health', options: 'options', 'board-advice': 'boardAdvice', dispatch: 'dispatch', list: 'list', show: 'detail', result: 'result', process: 'process', say: 'message', stop: 'stopTask', collect: 'collectResult', reassign: 'reassign', merge: 'merge', resume: 'resume', permit: 'permit',
   inbox: 'inbox', ack: 'ack', escalate: 'escalate', transfer: 'transfer', takeover: 'takeover', 'takeover-release': 'releaseTakeover',
   'refusal-stats': 'refusalStats', refusals: 'refusals', 'refusal-add': 'addRefusal', 'refusal-update': 'updateRefusal', pause: 'pause', unpause: 'unpause', 'auto-restart': 'autoRestart', 'dismiss-alert': 'dismissAlert', context: 'context', 'context-line': 'contextLine', export: 'export', whose: 'whose', 'refusal-import': 'importRefusals', 'old-tasks-import': 'importOldTasks',
   'outcome-stats': 'outcomeStats', outcomes: 'outcomes', 'outcome-set': 'setOutcome', 'outcome-import': 'importOutcomes' };

@@ -313,9 +313,107 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       }).join('') + '</div>');
   }
 
+  const reasons = {
+    overlap_skipped: '上一轮还没结束，已跳过', dispatched: '已派出', dispatching: '正在派活',
+    no_candidate: '看板暂无合适账号', dispatch_failed: '派活失败', interrupted: '执行中断，结果未知',
+    cooldown: '五小时冷却中', window_active: '已有倒计时', quota_unknown: '额度读数不确定',
+    unavailable: '账号不可用', disabled: '未开启', line_down: '线路不可用', busy: '账号有任务',
+    account_changed: '账号已变更，请重新勾选', sending: '正在发送', sent: '已发送', failed: '发送失败'
+  };
+  function last(row) {
+    return row.lastStatus ? esc((row.lastAt ? new Date(row.lastAt).toLocaleString() + ' · ' : '') +
+      (reasons[row.lastStatus] || row.lastStatus)) : '还没运行';
+  }
+  function timers() {
+    if (!state.jobs) return section('定时任务', '调度未连接或版本过旧。', '');
+    const button = (action, text) => '<button type="button" class="seg-btn" data-cron="' + action + '">' + text + '</button>';
+    const jobs = state.jobs.map(row => '<div class="timer-row" data-job="' + esc(row.id) + '"><strong>' + esc(row.name) +
+      '</strong><code>' + esc(row.expr) + '</code><span>' + esc(row.category) + ' · ' +
+      (row.enabled ? '下次 ' + esc(new Date(row.next).toLocaleString()) : '已停用') + '</span>' +
+      button(row.enabled ? 'disable' : 'enable', row.enabled ? '停用' : '启用') + button('edit', '编辑') +
+      button('run-now', '立即试跑一次') + button('remove', '删除') +
+      '<span class="muted">' + last(row) + '</span>' + (row.task ? '<button type="button" class="seg-btn" data-open-task="' +
+        esc(row.task) + '">' + esc(row.statusLabel || row.status) + ' · ' + esc(row.task.slice(0, 8)) + '</button>' : '') + '</div>').join('');
+    const form = '<details class="timer-form"><summary>新增或编辑定时任务</summary><form class="timer-row">' +
+      '<input type="hidden" name="id"><input name="name" required placeholder="任务名称">' +
+      '<input name="expr" required placeholder="分 时 日 月 周" value="0 8 * * 1-5">' +
+      '<input name="category" required placeholder="看板类别"><select name="difficulty"><option value="easy">简单</option>' +
+      '<option value="normal">普通</option><option value="hard">难</option></select>' +
+      '<input name="cwd" required placeholder="工作目录绝对路径"><textarea name="prompt" required placeholder="任务正文"></textarea>' +
+      '<button class="seg-btn" type="submit">保存</button><button type="reset" class="seg-btn">清空</button></form></details>';
+    const cron = section('定时任务', '按本机时间填写分、时、日、月、周。例：0 8 * * 1-5 表示工作日早上八点。新增后自动启用，试跑会真的派活。', jobs + form);
+    const wake = state.wake;
+    if (!wake) return cron;
+    const controls = '<label><input type="checkbox" data-wake="global"' + (wake.enabled ? ' checked' : '') + '> 开启轻唤醒</label>' +
+      wake.accounts.map(a => '<div class="timer-row" data-wake-id="' + esc(a.account) + '"><label><input data-wake="set" type="checkbox"' +
+        (a.enabled ? ' checked' : '') + '> ' + esc(a.account) + '</label> 每天 <input type="time" data-wake="time" value="' + esc(a.time) + '">' +
+        '<button class="seg-btn" data-cron="wake"' + (wake.enabled && a.enabled ? '' : ' disabled') + '>立即试跑一次</button>' +
+        '<span class="muted">' + last(a) + (a.sentAt ? ' · 上次发送 ' + esc(new Date(a.sentAt).toLocaleString()) : '') + '</span></div>').join('');
+    return cron + section('额度窗口轻唤醒（默认关闭）', '可能消耗额度，并引起服务商对请求频率或自动化行为的关注，请自行决定。只对逐个勾选且允许自动派活的账号生效。已有五小时倒计时或读数不明时跳过，发送后冷却五小时。', controls);
+  }
+
+  async function changeTimer(route, body) {
+    if (state.saving) return;
+    state.saving = true;
+    const controls = view.querySelectorAll?.('[data-wake], [data-cron], .timer-form button') || [];
+    const restore = Array.from(controls, el => [el, el.disabled]);
+    for (const el of controls) el.disabled = true;
+    let refresh = true;
+    try {
+      const result = await apiPost('/api/' + route, body);
+      showToast(body.action === 'run-now' ? last(result) : '已保存');
+    } catch (error) {
+      showToast(error.message || '操作失败，请刷新核对');
+      refresh = body.action !== 'add' && body.action !== 'update';
+    } finally {
+      try {
+        if (refresh) {
+          await loadTimers();
+          view.__html = null;
+          render();
+        }
+      } finally {
+        for (const [el, disabled] of restore) el.disabled = disabled;
+        state.saving = false;
+      }
+    }
+  }
+
+  view.addEventListener('submit', function (e) {
+    if (!e.target.closest('.timer-form')) return;
+    e.preventDefault();
+    const input = Object.fromEntries(new FormData(e.target));
+    changeTimer('cron', { ...input, action: input.id ? 'update' : 'add' });
+  });
+  view.addEventListener('change', function (e) {
+    const key = e.target.getAttribute('data-wake');
+    if (!key) return;
+    if (key === 'global') return changeTimer('wakeup', { action: 'global', enabled: e.target.checked });
+    const row = e.target.closest('[data-wake-id]');
+    if (key === 'time') return changeTimer('wakeup', { action: 'time', account: row.dataset.wakeId, time: e.target.value });
+    changeTimer('wakeup', { action: 'set', account: row.dataset.wakeId, enabled: row.querySelector('[type=checkbox]').checked,
+      time: row.querySelector('[type=time]').value });
+  });
+
+  function timerAction(button) {
+    const action = button.dataset.cron;
+    if (action === 'wake') return changeTimer('wakeup', { action: 'run-now', account: button.closest('[data-wake-id]').dataset.wakeId });
+    const id = button.closest('[data-job]').dataset.job;
+    if (action === 'edit') {
+      const details = view.querySelector('.timer-form'), form = details.querySelector('form');
+      const row = state.jobs.find(x => x.id === id);
+      for (const key of ['id', 'name', 'expr', 'cwd', 'prompt', 'category', 'difficulty']) form.elements.namedItem(key).value = row[key];
+      details.open = true;
+      form.elements.namedItem('name').focus();
+      return;
+    }
+    if (action === 'remove' && button.textContent === '删除') { button.textContent = '确认删除'; return; }
+    return changeTimer('cron', { action, id });
+  }
+
   function html(d) {
     return (d.error ? '<div class="alert-box visible warn" role="status"><span>' + esc(d.error) + '。规则和提示词照常能看。</span></div>' : '') +
-      '<div id="board-host"></div>' + steps(d) + accounts(d) + prompts(d) + recent(d) + refusals(d) + outcomes(d);
+      '<div id="board-host"></div>' + steps(d) + accounts(d) + prompts(d) + recent(d) + refusals(d) + outcomes(d) + timers();
   }
 
   function renderTopbar() {
@@ -337,12 +435,19 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     if (isActive()) renderTopbar();
   }
 
+  async function loadTimers() {
+    const [jobs, wake] = await Promise.allSettled([apiGet('/api/cron'), apiGet('/api/wakeup')]);
+    state.jobs = Array.isArray(jobs.value) ? jobs.value : null;
+    state.wake = Array.isArray(wake.value?.accounts) ? wake.value : null;
+  }
+
   async function load() {
     if (state.loading) return;
     state.loading = true;
     render();
     try {
       state.data = await apiGet('/api/dispatch');
+      if (!state.saving) await loadTimers();
       state.error = '';
     } catch (_) {
       state.error = '读取派活情况失败，点右上角刷新再试。';
@@ -383,6 +488,8 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   }
 
   view.addEventListener('click', function (e) {
+    const timer = e.target.closest('[data-cron]');
+    if (timer) return timerAction(timer);
     const permission = e.target.closest('[data-permission]');
     if (permission) return setPermission(permission);
     const edit = e.target.closest('[data-edit-prompt]');

@@ -139,6 +139,8 @@ export class Server {
       case 'window-map': return this.windows({ live: query.get('live') === '1' });
       case 'accounts': return this.dispatch.choices();
       case 'sign-in': return { signedIn: this.quota.signedIn() };
+      case 'cron': return this.tasks.call('cron', { action: 'list' });
+      case 'wakeup': return this.tasks.call('wakeup', { action: 'list' });
       case 'dispatch': return this.dispatch.snapshot();
       case 'board': return this.board.snapshot({ window: query.get('window') || null });
       default: return undefined;
@@ -168,6 +170,7 @@ export class Server {
       case 'focus-window': return this.focus(body.paneId);
       case 'window-talk': return readWindowTalk(body.client, body.session);
       case 'agents/open': return this.opener.open(body);
+      case 'cron': case 'wakeup': return this.tasks.call(route, body, 40);
       case 'board/save': { const done = this.board.save(body); this.bumps++; return done; }
       case 'access/dispatch': return this.changeRegistry(this.dispatch.setDispatch(body.account, body.dispatch));
       case 'access/restore-schedule': return this.changeRegistry(this.dispatch.restoreSchedule(body.account));

@@ -9,7 +9,7 @@ const PAGES = [
   { id: 'dispatch', title: '派活', order: 30, icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>' },
 ];
 // 比中控台默认的 15 秒慢的接口，和它们最多要多久
-const SLOW = { '/tasks': 40, '/todo': 30, '/dispatch': 60, '/board': 40, '/board/save': 20, '/accounts': 30, '/window-map': 30, '/window-talk': 25, '/focus-window': 30,
+const SLOW = { '/cron': 45, '/wakeup': 45, '/tasks': 40, '/todo': 30, '/dispatch': 60, '/board': 40, '/board/save': 20, '/accounts': 30, '/window-map': 30, '/window-talk': 25, '/focus-window': 30,
   '/agents/open': 430, '/access/dispatch': 45, '/access/restore-schedule': 45, '/tasks/show': 35, '/tasks/process': 45, '/tasks/files': 300,
   '/tasks/say': 100, '/tasks/stop': 100, '/tasks/resume': 100, '/tasks/transfer': 30, '/tasks/takeover': 150, '/tasks/release': 60, '/tasks/permit': 60 };
 

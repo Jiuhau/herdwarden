@@ -24,6 +24,24 @@ function plugin(answers = {}) {
   return { made: window.made, seen, sent, timers, elements };
 }
 
+test('定时任务和轻唤醒走插件接口，转义名称，关闭时不能试唤醒', async () => {
+  const { made, sent, elements } = plugin({
+    dispatch: { accounts: [], prompts: [], recent: [], refusals: [] },
+    cron: [{ id: 'task', name: '<img src=x>', category: '检查', expr: '0 8 * * *', lastStatus: 'overlap_skipped' }],
+    wakeup: { enabled: false, accounts: [{ account: 'demo', enabled: false, time: '08:00' }] }
+  });
+  await made.pages.dispatch.enter();
+  await settle();
+  const view = elements['view-dispatch'];
+  assert.match(view.innerHTML, /上一轮还没结束/);
+  assert.doesNotMatch(view.innerHTML, /<img src=x>/);
+  assert.match(view.innerHTML, /data-cron="wake" disabled/);
+  assert.match(view.innerHTML, /服务商/);
+  view.listeners.click({ target: { closest: () => ({ dataset: { cron: 'run-now' }, closest: () => ({ dataset: { job: 'task' } }) }) } });
+  await settle();
+  assert.ok(sent.some(([key, body]) => key === 'cron' && body?.action === 'run-now' && body.id === 'task'));
+});
+
 test('停在额度页或派活页时，工作台的定时更新不改小标签；回到工作台才改', async () => {
   const { seen, timers } = plugin({ 'window-map': { ok: true, source: 'live', payload: { at: Date.now(), items: [] } } });
   await settle();
