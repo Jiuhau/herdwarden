@@ -29,7 +29,7 @@ export function resolveWindowAccount(client, session, registry, { findOwner, can
       owner = null;
     }
   }
-  if (owner?.account) return { account: owner.account, file: owner.file ?? null };
+  if (owner?.account) return { account: owner.account, file: owner.file ?? null, home: owner.home ?? null };
   if (candidates.length === 1) return { account: candidates[0].id, file: null };
   return { account: null, file: null };
 }
@@ -46,20 +46,23 @@ export function registryAccountsSummary(registry) {
     }));
 }
 
-export function enrichItems(items, sessions, registry, { findOwner, canonical, readLast = lastReply, readModel = sessionModel } = {}) {
+export function enrichItems(items, sessions, registry, { findOwner, canonical, readLast = lastReply, readModel = sessionModel, readUsage = null } = {}) {
   return items.map((item) => {
     const session = sessions.get(item.id) ?? null;
-    const { account, file } = resolveWindowAccount(item.client, session, registry, { findOwner, canonical });
+    const { account, file, home } = resolveWindowAccount(item.client, session, registry, { findOwner, canonical });
     let last = null;
     let info = null;
+    let context = null;
     if (file) {
       const kind = canonical ? canonical(item.client, registry) : canonicalOf(item.client, registry);
       try { last = readLast(kind, file); } catch { last = null; }
       try { info = readModel(kind, file, { efforts: effortsOf(kind, registry) }); } catch { info = null; }
+      // 上下文现在多大，和巡查提醒交接用同一套读法；读不到就不写
+      try { context = readUsage?.({ client: kind, home, sessionId: session })?.used ?? null; } catch { context = null; }
     }
     const model = info?.model ?? item.model ?? null;
     const effort = info?.effort ?? item.effort ?? null;
-    return { ...item, session, account, last, model, effort };
+    return { ...item, session, account, last, model, effort, context };
   });
 }
 
@@ -67,7 +70,7 @@ if (import.meta.main) {
   const manager = managerDir();
   const { agents } = (await fromManager(manager, 'src/config.mjs')).places();
   const shared = (file) => import(pathToFileURL(sharedFile(agents, manager, file)).href);
-  const [{ snapshot, publishSnapshot }, { runtimeHerdr }, { paneIdentity }, { sessionOwner, canonicalClient, loadRegistry }] = await Promise.all([
+  const [{ snapshot, publishSnapshot }, { runtimeHerdr }, { paneIdentity }, { sessionOwner, sessionFiles, canonicalClient, loadRegistry }] = await Promise.all([
     shared('mcp/window-dispatch/window-map.mjs'), shared('hooks/dispatch-reports.mjs'), shared('bin/window-identity.mjs'), shared('bin/agents-registry.mjs')]);
   const data = await snapshot();
   // Persist the shared activity sample before optional session enrichment.
@@ -80,9 +83,12 @@ if (import.meta.main) {
   } catch { /* windows still show, only without their background tasks */ }
   let registry = null;
   try { registry = loadRegistry().data; } catch { /* windows still show, only without their last words */ }
+  let recordUsage = null;
+  try { ({ recordUsage } = await fromManager(manager, 'scheduler/lib/context.mjs')); } catch { /* 读不到用量，其余照常 */ }
+  const readUsage = recordUsage && ((ask) => recordUsage({ ...ask, registry: { sessionFiles } }));
   console.log(JSON.stringify({
     ...data,
     accounts: registryAccountsSummary(registry),
-    items: enrichItems(data.items, sessions, registry, { findOwner: sessionOwner, canonical: canonicalClient }),
+    items: enrichItems(data.items, sessions, registry, { findOwner: sessionOwner, canonical: canonicalClient, readUsage }),
   }));
 }

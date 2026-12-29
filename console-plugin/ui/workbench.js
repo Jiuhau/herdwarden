@@ -23,7 +23,7 @@
       expanded: new Set(),
       acctExpanded: new Set(),
       collab: { tells: [], pending: [] },
-      sessions: new Map(), lasts: new Map(), accounts: new Map(), models: new Map(), efforts: new Map(), accountsMeta: [],
+      sessions: new Map(), lasts: new Map(), contexts: new Map(), accounts: new Map(), models: new Map(), efforts: new Map(), accountsMeta: [],
       liveAt: 0, liveFailed: false,
       loading: false, enterPending: false, enteredAt: 0
     }
@@ -149,6 +149,24 @@
 
   function goButton(item) {
     return '<button type="button" class="go-btn" data-focus-pane="' + esc(item.id) + '" data-key="go-' + esc(item.id) + '" title="跳到窗口" aria-label="跳到窗口">' + GO_ICON + '</button>';
+  }
+
+  // 卡片右侧的两个数：多久前说过话、上下文多大。只到分钟，免得列表每次刷新都在跳。放不下时整个收起，不挤名字和标签。
+  function renderSide(html) { return '<span class="node-side">' + html + '</span>'; }
+
+  function renderSpoke(item) {
+    const at = item.last && item.last.at;
+    if (!Number.isFinite(at)) return renderSide('');
+    const min = Math.floor((Date.now() - at) / 60000);
+    const text = min < 1 ? '刚刚' : min < 60 ? min + '分钟前' : min < 1440 ? Math.floor(min / 60) + '小时前' : Math.floor(min / 1440) + '天前';
+    return renderSide('<span title="' + esc('最后回复 ' + formatClock(at)) + '">' + text + '</span>');
+  }
+
+  function renderContext(item) {
+    const n = item.context;
+    if (!n) return renderSide('');
+    const text = n < 999500 ? Math.max(1, Math.round(n / 1000)) + 'K' : (n / 1000000).toFixed(1) + 'M';
+    return renderSide('<span title="' + esc('上下文 ' + n.toLocaleString('en-US') + ' token') + '">上下文 ' + text + '</span>');
   }
 
   // It stopped and its last words were a question. A child window asks its main window, not the user.
@@ -323,6 +341,7 @@
     if (rawItems.some(function (r) { return r && 'session' in r; })) {
       state.map.sessions = new Map(rawItems.map(function (r) { return [String(r.id), r.session || '']; }));
       state.map.lasts = new Map(rawItems.map(function (r) { return [String(r.id), r.last || null]; }));
+      state.map.contexts = new Map(rawItems.map(function (r) { return [String(r.id), Number.isFinite(r.context) ? r.context : null]; }));
       state.map.liveAt = Date.now();
     }
     if (rawItems.some(function (r) { return r && 'account' in r; })) {
@@ -339,6 +358,7 @@
         id: String(r.id),
         session: state.map.sessions.get(String(r.id)) || '',
         last: state.map.lasts.get(String(r.id)) || null,
+        context: state.map.contexts.get(String(r.id)) || null,
         account: state.map.accounts.has(String(r.id)) ? state.map.accounts.get(String(r.id)) : undefined,
         hasWorkspace: Boolean(r.workspace && String(r.workspace).trim()),
         workspace: r.workspace && String(r.workspace).trim() ? String(r.workspace).trim() : '未分类工作区',
@@ -617,9 +637,9 @@
       : '';
     return '<article class="cluster' + (open ? '' : ' collapsed') + '">' +
       '<div class="main-node' + chosen(item) + (dimmed ? ' context-dim' : '') + '" data-window="' + esc(item.id) + '" data-key="win-' + esc(item.id) + '" tabindex="0">' +
-        '<div class="node-head"><div class="node-name"' + nameTitle + '>' + highlightText(item.name, q) + accountChip + '</div>' + goButton(item) + '</div>' +
-        '<div class="node-foot">' +
-          renderStatusBadge(asksYou(item) ? '等你回话' : item.status) + chips + renderReport(item) + foldBtn +
+        '<div class="node-head"><div class="node-name"' + nameTitle + '>' + highlightText(item.name, q) + accountChip + '</div>' + renderSpoke(item) + goButton(item) + '</div>' +
+        '<div class="node-foot' + (foldBtn ? '' : ' no-fold') + '">' +
+          renderStatusBadge(asksYou(item) ? '等你回话' : item.status) + chips + renderReport(item) + renderContext(item) + foldBtn +
         '</div>' + noteHtml + '</div>' +
       (total && open ? '<div class="children-branch"><ul class="tree-list">' + (visibleKids.map(function (kid) { return renderChild(kid, q); }).join('') + work.rows(tasks, q, item.session, acct) ||
         '<li class="tree-item"><div class="child-node none">无匹配的子任务</div></li>') + '</ul></div>' : '') +
@@ -636,8 +656,8 @@
     }, { esc: esc, query: q, highlightText: highlightText });
     return '<li class="tree-item">' +
       '<div class="child-node' + chosen(kid) + '" data-window="' + esc(kid.id) + '" data-key="win-' + esc(kid.id) + '" tabindex="0">' +
-        '<div class="node-head"><div class="node-name">' + highlightText(kid.name, q) + accountChip + '</div>' + goButton(kid) + '</div>' +
-        '<div class="node-foot">' + renderStatusBadge(kid.status) + chips + renderReport(kid) + '</div>' +
+        '<div class="node-head"><div class="node-name">' + highlightText(kid.name, q) + accountChip + '</div>' + renderSpoke(kid) + goButton(kid) + '</div>' +
+        '<div class="node-foot no-fold">' + renderStatusBadge(kid.status) + chips + renderReport(kid) + renderContext(kid) + '</div>' +
       '</div></li>';
   }
 

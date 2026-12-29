@@ -184,6 +184,14 @@ export function exhaustedResetText(details, now = new Date()) {
 
 export const isVerificationUrl = (url) => typeof url === 'string' && url.startsWith(GOOGLE_VERIFY_PREFIX);
 
+/** 大约什么时候：今天、明天直接写，再远写日期。 */
+function roughWhen(at, now) {
+  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  if (at.toDateString() === now.toDateString()) return `今天 ${time}`;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return at.toDateString() === tomorrow.toDateString() ? `明天 ${time}` : clockText(at, now);
+}
+
 export function formatForecast(forecast, now = new Date()) {
   if (!isObject(forecast)) return null;
   const rate = typeof forecast.ratePerHour === 'number' && Number.isFinite(forecast.ratePerHour)
@@ -200,7 +208,7 @@ export function formatForecast(forecast, now = new Date()) {
     const tone = forecast.tone === 'danger' ? 'danger' : 'warn';
     if (!exhaustAt || exhaustAt <= now) {
       return {
-        text: '预计即将用完',
+        text: '即将用完',
         tone: 'danger',
         title: rate ? `按当前速率即将耗尽（${rate}）` : '按当前速率即将耗尽',
       };
@@ -209,7 +217,7 @@ export function formatForecast(forecast, now = new Date()) {
     const left = formatResetRemaining(exhaustAt, now).replace(/^剩 /, '');
     const details = [`剩 ${left}`, rate].filter(Boolean).join('，');
     return {
-      text: `预计 ${when} 用完`,
+      text: `${roughWhen(exhaustAt, now)} 用完`,
       tone,
       title: details ? `按当前速率约 ${when} 耗尽（${details}）` : `按当前速率约 ${when} 耗尽`,
     };

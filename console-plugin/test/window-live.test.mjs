@@ -108,6 +108,12 @@ test('resolves window accounts by session home for multi-account clients and dir
         ['w1:p10', 'main-kimi', null, 'kimi-code/k3', 'high'],
       ],
     );
+    // 上下文用量：认出会话文件的才去读，读的人报错也不影响别的字段
+    const asked = [];
+    const sized = enrichItems(items, sessions, registry, { ...deps, readUsage: (ask) => { asked.push([ask.client, ask.home, ask.sessionId]); if (ask.client === 'kimi') throw new Error('读不到'); return ask.client === 'codex' ? null : { used: 165_661 }; } });
+    assert.deepEqual(sized.filter((x) => x.context !== null).map((x) => [x.id, x.context]), [['w1:p1', 165_661], ['w1:p2', 165_661], ['w1:p3', 165_661]]);
+    assert.deepEqual(asked, [['claude', homes.c1, 'sess-c1'], ['claude', homes.c2, 'sess-c2'], ['agy', homes.a2, 'sess-a2'], ['codex', homes.cx, 'sess-cx'], ['kimi', homes.km, 'sess-km']]);
+    assert.ok(out.every((x) => x.context === null));
     assert.deepEqual(resolveWindowAccount('claude', null, registry, deps), { account: null, file: null });
     assert.deepEqual(
       registryAccountsSummary(registry).map((a) => [a.id, a.command]),
