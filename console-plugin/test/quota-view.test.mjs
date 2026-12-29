@@ -587,7 +587,7 @@ test('Pi 卡片：已登录、未登录、查不到、用完有重置时间、�
 
   // 页面渲染：有副标题 Google AI Ultra，不画进度条，订阅列和到期时间列不被核对插件盖掉
   const rendered = draw([ready], [{}], true).html();
-  assert.match(rendered, /class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/span><\/div>/);
+  assert.match(rendered, /class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/div>/);
   assert.match(rendered, /class="quota-msg">本月额度，官方不提供剩余数<\/div>/);
   assert.doesNotMatch(rendered, /quota-track/);
   assert.deepEqual(cells(rendered)[0].slice(0, 2), ['Google AI Ultra', '登录 7 天一到期']);
@@ -654,8 +654,8 @@ test('卡片上下内边距对称、refresh-badge 脱离文档流且停动画规
   };
   const cardCss = rule('.agent-card');
   assert.match(cardCss, /align-items:\s*center;/);
-  assert.match(cardCss, /min-height:\s*68px;/);
-  assert.match(cardCss, /padding:\s*12px 14px;/);
+  assert.match(cardCss, /min-height:\s*84px;/);
+  assert.match(cardCss, /padding:\s*14px 16px;/);
 
   const authCss = rule('.auth-cell');
   assert.match(authCss, /position:\s*relative;/);
@@ -736,14 +736,14 @@ test('额度卡片标签：有 command 时单账号也显示 command；无 comma
     d1: '一区', d2: '二区',
   });
 
-  // 渲染核对：所有卡片统一第一行放 AI 名、第二行放 .agent-account 小标签（Pi 副标题紧跟其后）
+  // 渲染核对：所有卡片第一行放 AI 名紧跟 .agent-account 小标签，第二行仅在有副标题（Gemini / Pi 订阅名）时出现
   const cards = statusCards(cardsFor(readAccounts(registry).filter((a) => ['x1', 'k1', 'p1'].includes(a.id))), {
     p1: piRow('in'),
   }, { now });
   const html = draw(cards, [{}]).html();
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Codex">Codex<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="demo-x">demo-x<\/span><\/div>/);
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Kimi">Kimi<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="demo-k">demo-k<\/span><\/div>/);
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Pi">Pi<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="pi">pi<\/span><span class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/span><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Codex">Codex<\/span><span class="agent-account" title="demo-x">demo-x<\/span><\/div><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Kimi">Kimi<\/span><span class="agent-account" title="demo-k">demo-k<\/span><\/div><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Pi">Pi<\/span><span class="agent-account" title="pi">pi<\/span><\/div><div class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/div>/);
 });
 
 test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数不显示、Pi 保持干净', () => {
@@ -781,8 +781,11 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
   assert.equal(quotaView(agent, staleRow, null, now).cycles[0].forecastText, undefined);
 
   const html = draw([card], [{}]).html();
-  assert.match(html, /<div class="quota-reset-wrap"><span class="quota-reset" title="剩 4 小时">剩 4 小时<\/span><span class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">预计 12:30 用完<\/span><\/div>/);
-  assert.match(html, /<div class="quota-reset-wrap"><span class="quota-reset" title="剩 5 天">剩 5 天<\/span><span class="quota-forecast ok" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">预计够用<\/span><\/div>/);
+  // 不够用：只显示「不够用」，完整说明在悬停提示里；无点号分隔
+  assert.match(html, /<div class="quota-cycle-row" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 4 小时<\/span><span class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">不够用<\/span><\/div>/);
+  assert.doesNotMatch(html, /预计 12:30 用完|预计够用/);
+  // 够用：不显示预测文字，完整说明挂在整行悬停提示里
+  assert.match(html, /<div class="quota-cycle-row" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 5 天<\/span><\/div>/);
 });
 
 test('官方服务状态灯渲染：全部正常或未知时不显示；仅故障时显示提示条、账号圆点与安全链接，不阻塞额度刷新', async (t) => {

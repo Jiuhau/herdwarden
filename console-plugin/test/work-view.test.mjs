@@ -387,20 +387,43 @@ test('main windows, background tasks, and details show model and thinking effort
   c.state.map.expanded.add('w1:p1');
 
   const html = tree(c);
-  // 分组内（临时共 3 个窗口）不重复写项目名，也不再显示「主窗」「独立」；型号去掉 claude- 前缀且 title 保留全名
-  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span>/);
-  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-haiku-5-5">haiku-5-5<\/span>/);
+  // 第一行窗口名紧跟账号代号；第二行仅状态、型号、思考强度；卡片上不再写项目名（悬停窗口名可见）；不显示「主窗」「独立」
+  assert.match(html, /<div class="node-name" title="临时">主窗A<span class="meta-chip account" title="账号：cc1">cc1<\/span><\/div>/);
+  assert.match(html, /<span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span>/);
+  assert.match(html, /<span class="meta-chip model" title="claude-haiku-5-5">haiku-5-5<\/span>/);
   assert.doesNotMatch(html, /class="meta-chip role">主窗|class="meta-chip role">独立|主窗 ·|独立 ·/);
   assert.doesNotMatch(html, /class="meta-chip project"/);
-  assert.match(html, /<span class="meta-chip role">子窗<\/span><span class="meta-chip account" title="账号：ag2">ag2<\/span><span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：medium">medium<\/span>/);
-  assert.match(html, /<span class="meta-chip account" title="账号：ag2">ag2<\/span><span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-time">已 /);
-  assert.match(html, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="haiku">haiku<\/span>/);
+  assert.match(html, /<div class="node-name">子窗A<span class="meta-chip account" title="账号：ag2">ag2<\/span><\/div>[\s\S]*?<span class="meta-chip role">子窗<\/span><span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：medium">medium<\/span>/);
+  assert.match(html, /<div class="node-name">带档位任务<span class="meta-chip account" title="账号：ag2">ag2<\/span><\/div>[\s\S]*?<span class="meta-chip model" title="gemini-4-neon">gemini-4-neon<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-time">已 /);
+  assert.match(html, /<div class="node-name">无档位任务<span class="meta-chip account" title="账号：cc1">cc1<\/span><\/div>[\s\S]*?<span class="meta-chip model" title="haiku">haiku<\/span>/);
   assert.doesNotMatch(html, /<img|<script/i);
 
-  // 未分组的单个窗口保留项目名显示
+  // 未分组的单个窗口也不写项目名，悬停窗口名可见；有异常说明时单独占一行
   const soloHtml = c.renderWindow({ id: 'w9:p1', role: 'standalone', hasWorkspace: true, workspace: 'solo-ws', client: 'claude', account: 'base-claude', model: 'claude-opus-5-6', effort: 'xhigh', name: '单窗', status: '空闲', session: 'sx' }, [], '', { grouped: false });
-  assert.match(soloHtml, /<span class="meta-chip project" title="项目：solo-ws">solo-ws<\/span>/);
-  assert.doesNotMatch(soloHtml, /class="node-foot-main"/);
+  assert.doesNotMatch(soloHtml, /class="meta-chip project"/);
+  assert.match(soloHtml, /<div class="node-name" title="solo-ws">单窗<span class="meta-chip account" title="账号：cc1">cc1<\/span><\/div>/);
+  assert.doesNotMatch(soloHtml, /node-note/);
+  const orphanHtml = c.renderWindow({ id: 'w9:p2', role: 'orphan', hasWorkspace: true, workspace: 'solo-ws', client: 'claude', account: 'base-claude', lastParentName: '已关主窗', name: '孤儿窗', status: '空闲', session: 'sy' }, [], '', { grouped: false });
+  assert.match(orphanHtml, /<div class="node-note" title="所属窗口已关闭：已关主窗">所属窗口已关闭：已关主窗<\/div>/);
+  // 按项目名搜索依然能搜到
+  c.state.map.search = '临时';
+  assert.match(tree(c), /主窗A/);
+  c.state.map.search = '';
+
+  // 展开按钮：有运行中只写「N 个运行中」，没有运行中只留箭头（class=icon-only），明细只在悬停 title 中
+  const endedOnly = tree(c).match(/data-toggle-cluster="w1:p1"[\s\S]*?<\/button>/)[0];
+  assert.match(endedOnly, /<span class="live-sub">2 个运行中<\/span>/);
+  assert.doesNotMatch(endedOnly, /<span[^>]*>[^<]*已结束/);
+  assert.match(endedOnly, /title="收起（2 个运行中 · 2 个已结束）"/);
+  const savedKids = c.state.map.childrenByMain.get('w1:p1');
+  c.state.map.childrenByMain.set('w1:p1', []);
+  fill(c, [tNoEffort]);
+  const onlyDone = tree(c).match(/<button[^>]*data-toggle-cluster="w1:p1"[\s\S]*?<\/button>/)[0];
+  assert.match(onlyDone, /class="fold-btn icon-only"/);
+  assert.match(onlyDone, /><svg width="13"/);
+  assert.match(onlyDone, /title="收起（1 个已结束）"/);
+  c.state.map.childrenByMain.set('w1:p1', savedKids);
+  fill(c, [tWithEffort, tNoEffort, tEvil]);
 
   // Cache fallback keeps live model and effort.
   c.normalizeMapPayload({
@@ -412,9 +435,10 @@ test('main windows, background tasks, and details show model and thinking effort
   assert.equal(c.state.map.byId.get('w1:p1').model, 'claude-opus-5-5');
   assert.equal(c.state.map.byId.get('w1:p1').effort, 'high');
 
-  // Window detail header uses shared meta chips (no 主窗/独立, full model name in title).
+  // Window detail header puts account chip right after name and still shows project name below.
   const winDetailHtml = c.detail.html(c.state.map.byId.get('w1:p1'), { turns: [] });
-  assert.match(winDetailHtml, /<span class="meta-chip account" title="账号：cc1">cc1<\/span><span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-chip project" title="项目：临时">临时<\/span>/);
+  assert.match(winDetailHtml, /<h2>主窗A<span class="meta-chip account" title="账号：cc1">cc1<\/span><\/h2>/);
+  assert.match(winDetailHtml, /<div class="talk-meta-row">[\s\S]*?<span class="meta-chip model" title="claude-opus-5-5">opus-5-5<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-chip project" title="项目：临时">临时<\/span>/);
   assert.doesNotMatch(winDetailHtml, /主窗 ·|独立 ·/);
 
   // Task detail ("更多" panel) and redo prompt include effort alongside model.
@@ -765,4 +789,73 @@ test('stray groups and detail drawer show "知道了" ack buttons under the righ
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(JSON.parse(JSON.stringify(posts[1])), ['/api/tasks/ack', { from: 'gone' }]);
   assert.match(toasts[1], /已签收 1 条提醒/);
+});
+
+test('entering workbench with stale data or no data stays quiet until first refresh responds; refresh failure and idle expiry still alert', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const { fakeHost, readUi } = await import('./pages.mjs');
+  const elements = {};
+  const element = () => ({ innerHTML: '', textContent: '', className: '', style: {}, scrollTop: 0, addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} } });
+  const document = { hidden: false, addEventListener() {}, querySelector: () => null, getElementById: (id) => elements[id] ??= element() };
+  let resolveMap, resolveTasks;
+  let nextMapOk = true;
+  const seen = { page: 'status' };
+  const host = fakeHost({
+    view: (id) => document.getElementById('view-' + id),
+    apiGet: (url) => {
+      if (url.startsWith('/api/window-map')) {
+        return new Promise((r) => { resolveMap = () => r(nextMapOk ? { ok: true, source: 'live', payload: { at: Date.now(), items: windows } } : { ok: false, error: 'down', message: '接口不可用' }); });
+      }
+      if (url === '/api/tasks') {
+        return new Promise((r) => { resolveTasks = () => r({ ok: true, state: 'up', tasks: [], alerts: [], paused: {} }); });
+      }
+      return Promise.resolve({ ok: true });
+    },
+  }, seen);
+  const context = { console, document, URLSearchParams, setTimeout, clearTimeout, window: { addEventListener() {}, matchMedia: () => ({ matches: false }) } };
+  runInNewContext(readUi('quota.js'), context);
+  runInNewContext(readUi('window-detail.js'), context);
+  runInNewContext(readUi('work.js'), context);
+  runInNewContext(readUi('workbench.js').replace('  return plugin;', '  Object.assign(globalThis, { state, work, updateMapPill, normalizeMapPayload });\n  return plugin;'), context);
+  const wb = context.window.HerdrPages.workbench(host);
+  wb.init();
+
+  // 1. 首次进入且无数据时：不出现「正在读取数据…」气泡和「正在读取窗口…」占位
+  seen.page = 'map';
+  wb.pages.map.enter();
+  wb.pages.map.topbar();
+  assert.equal(seen.topbar.pill, null);
+  assert.doesNotMatch(elements.mapAlertBox.className, /visible/);
+  assert.doesNotMatch(elements.mapContentArea.innerHTML, /正在读取窗口/);
+
+  // 2. 超过 2 分钟的旧数据进页面时：刷新返回前不出现「数据已过期」气泡和黄色横幅
+  context.state.map.raw = { at: Date.now() - 5 * 60_000, items: windows };
+  context.work.state.loaded = true;
+  context.work.state.info = { state: 'down', message: '调度程序未启动', alerts: [] };
+  seen.topbar = {};
+  wb.pages.map.enter();
+  wb.pages.map.topbar();
+  assert.equal(seen.topbar.pill, null);
+  assert.doesNotMatch(elements.mapAlertBox.className, /visible/);
+  // work.banner 也不在首次刷新返回前闪出旧的「调度程序未启动」横幅
+  assert.equal(context.work.banner(), '');
+
+  // 3. 刷新失败后：正常弹出告警气泡和横幅
+  nextMapOk = false;
+  resolveMap();
+  resolveTasks();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(seen.topbar.pill?.tone, 'stale');
+  assert.match(seen.topbar.pill?.text, /数据已过期/);
+  assert.match(elements.mapAlertBox.className, /visible/);
+  assert.match(elements.mapAlertText.textContent, /刷新失败/);
+
+  // 4. 在页面上停留且确实超过 2 分钟未更新：仍正常提示过期
+  nextMapOk = true;
+  context.state.map.loadError = null;
+  context.state.map.enterPending = false;
+  context.state.map.raw = { at: Date.now() - 3 * 60_000, items: windows };
+  context.updateMapPill();
+  assert.equal(seen.topbar.pill?.tone, 'stale');
+  assert.match(elements.mapAlertBox.className, /alert-box visible warn/);
 });

@@ -135,6 +135,11 @@ test('shortModelName and renderMetaChips shorten claude prefix, preserve title, 
   const wsHtml = detail.projectHtml('proj-x', [
     { id: 'w1:p1', name: '甲窗', status: '运行中', account: 'cc-a', model: 'claude-opus-5-6', effort: 'high', workspace: 'proj-x' },
   ]);
-  assert.match(wsHtml, /class="meta-chip model" title="claude-opus-5-6">opus-5-6<\/span>/);
+  assert.match(wsHtml, /<span class="collab-win-head">甲窗<span class="meta-chip account" title="账号：cc-a">cc-a<\/span><\/span>/);
+  assert.match(wsHtml, /<span class="collab-win-meta">[\s\S]*?<span class="meta-chip model" title="claude-opus-5-6">opus-5-6<\/span>/);
   assert.doesNotMatch(wsHtml, /class="meta-chip project"/);
+
+  const winHtml = detail.html({ id: 'w1:p1', name: '甲窗', status: '运行中', account: 'cc-a', model: 'claude-opus-5-6', effort: 'high', workspace: 'proj-x' });
+  assert.match(winHtml, /<h2>甲窗<span class="meta-chip account" title="账号：cc-a">cc-a<\/span><\/h2>/);
+  assert.match(winHtml, /<div class="talk-meta-row">[\s\S]*?<span class="meta-chip model" title="claude-opus-5-6">opus-5-6<\/span><span class="meta-chip effort" title="思考强度：high">high<\/span><span class="meta-chip project" title="项目：proj-x">proj-x<\/span>/);
 });
