@@ -29,7 +29,7 @@ export const startNotice = (id) => `\n\n---\n【后台任务 ${id}】你由调�
   '开了子代理，要在同一轮里等它们交回结果再结束；能选前台开的用前台（Claude 填 run_in_background: false，多个写在同一条消息里一起开，照样同时跑）。只剩等待时，不要拿「等结果」当最后一条回复。' +
   '最后一条回复就是交给主窗的结果，写清做了什么、依据和没做到的。要主窗或用户定的，把问题和你的建议写进最后回复，然后结束。规则、安全守卫照常。';
 
-export const redlineNotice = (used, handoff, mark) => `【上下文 ${Math.round(used / 10_000)} 万，到红线了】你是后台任务，不开新窗，不跑 auto_handoff.mjs，也不用告诉用户。` +
+export const redlineNotice = (used, handoff, mark) => `【${used == null ? '额度低于交接阈值' : '上下文 ' + Math.round(used / 10_000) + ' 万'}，到红线了】你是后台任务，不开新窗，不跑 auto_handoff.mjs，也不用告诉用户。` +
   `完成手上这一步后，把目标、已完成、未完成、关键路径、注意事项写进 ${handoff}（UTF-8），最后一行单独写 ${mark}，然后结束这一轮，调度程序会开新会话接着做。` +
   '如果任务已经全部做完，就不写续接，把完整的最终结果再给一遍。';
 

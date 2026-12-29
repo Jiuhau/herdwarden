@@ -313,10 +313,39 @@ export class Scheduler {
     }
     return count;
   }
+  // 只过滤后台任务。窗口巡查仍取原始额度，按自己的交接线判断。
+  #lowAccounts = new Map();
+  #below(parent) {
+    const policy = relaySettings({ board: this.#board().board, parent: this.#parentChain(parent), now: this.now(), background: true });
+    return policy.on && switchOn(this.settings, 'auto-switch') ? policy.startBelow : 0;
+  }
+  #low(account, quota, below) {
+    const now = this.now();
+    // 真耗尽仍由客户端上报，不能再插话覆盖本轮的耗尽信号。
+    if (!below || quota?.state !== 'ok' || !reliable(quota, now)) return null;
+    const key = account + ':' + below, last = this.#lowAccounts.get(key);
+    const low = threshold(quota, now, below);
+    // 同一额度周期内回升一两个百分点可能只是读数波动。重置后的新读数立即生效。
+    if (!low && last && (!last.at || quota.observedAt < last.at) && threshold(quota, now, Math.min(100, below + 2))) return last;
+    if (low) this.#lowAccounts.set(key, low);
+    else this.#lowAccounts.delete(key);
+    return low;
+  }
+  #backgroundRows(rows, parent) {
+    const below = this.#below(parent);
+    return rows.map(o => {
+      const low = this.#low(o.account, o.quota, below);
+      return low && o.available ? { ...o, available: false, blocked: `额度已到后台交接线（${below}%）`, low } : o;
+    });
+  }
+  #early(task, quota) {
+    if (task.review_of || (task.chosen_by === 'user' && /指定$/.test(task.pick_how ?? ''))) return null;
+    return !!this.#low(task.account, quota, this.#below(task.parent));
+  }
   // 照看板，这个主窗的这类活现在依次能派给谁
   #advice({ category, difficulty = null, parent = null, exclude = [], options = null, except = null } = {}) {
     const { board, problems, broken } = this.#board();
-    const rows = options ?? this.options({ category });
+    const rows = this.#backgroundRows(options ?? this.options({ category }), parent);
     const got = candidates({ category, difficulty, parent: this.#parentChain(parent), exclude, options: rows, board, settings: this.settings, now: this.now(), running: this.#runningIn(category, board, except) });
     return { ...got, board, problems, broken, options: rows };
   }
@@ -502,7 +531,7 @@ export class Scheduler {
     const actor = { sessionId: spec.parent, client: input.parentClient ?? this.#clientOf(spec.parent) };
     // 排除这一条换人链里已经拒绝过的号：按看板往下找时不再找它们
     const advice = review?.advice ?? this.#advice({ category: spec.category, difficulty: spec.difficulty, parent: spec.parent, exclude: this.#refusedAccounts(spec.retryOf) });
-    const context = { prefer: this.#prefer(advice), companyFallback: (account) => this.#refusedBefore(spec.retryOf, account), unloaded: this.#unloaded, named: await this.#named(spec, actor),
+    const context = { filterQuota: rows => this.#backgroundRows(rows, spec.parent), prefer: this.#prefer(advice), companyFallback: (account) => this.#refusedBefore(spec.retryOf, account), unloaded: this.#unloaded, named: await this.#named(spec, actor),
       boardNamed: advice.list.some((x) => x.account === spec.account && x.namedByBoard) };
     const skipAuthorization = await this.#consent(spec, actor, context);
     // Another identical request may have completed while native consent was being read.
@@ -813,6 +842,8 @@ export class Scheduler {
         !this.#reviewAdvice(parent, state, task.difficulty).list.some(x => x.account === task.account);
     }
     const prompt = this.#promptOf(task), run = this.store.startRun(task.id, { generation: this.engine.generation, prompt });
+    if (option?.available && this.#low(task.account, option.quota, this.#below(task.parent)))
+      return this.#finish(task, run, { reason: 'quota', detail: '排队期间账号额度已到后台交接线，请重新派活' });
     if (reviewBlocked) return this.#finish(task, run, { reason: 'failed', detail: '审阅账号已不符合看板或互审已停止' });
     // 排队期间账号可能用完或停用：退回主窗重选，不自动换
     if (!option?.available) return this.#finish(task, run, { reason: option?.quota.state === 'empty' ? 'quota' : 'failed', detail: `轮到它时账号已不可用：${option?.blocked ?? '登记里没有了'}` });
@@ -890,8 +921,9 @@ export class Scheduler {
     try { this.plan(); } catch (e) { this.fault('核对底座版本出错', e); }
     const option = this.options().find((o) => o.account === task.account);
     let to = null, hold = null;
-    if (!option?.available && !option?.pending) {
-      const empty = option?.quota.state === 'empty', spare = empty ? await this.#spare(task) : null;
+    const early = option?.available && this.#early(task, option.quota);
+    if (early || (!option?.available && !option?.pending)) {
+      const empty = early || option?.quota.state === 'empty', spare = empty ? await this.#spare(task) : null;
       if (spare?.relay) return this.#switch(task, run, verdict, text, spare);
       if (spare?.account) to = spare;
       // 底座待更新、账号被暂停或停用：不是任务的错，留着续接资格等
@@ -916,7 +948,7 @@ export class Scheduler {
     const told = !!this.store.get("SELECT 1 FROM events WHERE task=? AND kind='continue-wait' AND json_extract(data,'$.n')=?", task.id, n);
     this.store.event(task.id, 'continue-wait', { n, why });
     const quota = JSON.parse(this.store.lastEvent(task.id, 'continued')?.data ?? '{}').quotaWait;
-    if (!told) this.#inbox(task, this.store.lastRun(task.id), 'continue-wait', quota ? `账号 ${task.account} 额度用完，${why}。有额度后自动接着做，急的话可以改派。` : `上下文快满，续接文件已经写好，但现在开不了新会话，在等${why}。好了会自动接着做，不用管；急的话用 reassign 换个能用的账号，不要了就 stop`, false, null, false);
+    if (!told) this.#inbox(task, this.store.lastRun(task.id), 'continue-wait', quota ? `账号 ${task.account} ${quota.early ? '额度已到后台交接线' : '额度用完'}，${why}。有额度后自动接着做，急的话可以改派。` : `上下文快满，续接文件已经写好，但现在开不了新会话，在等${why}。好了会自动接着做，不用管；急的话用 reassign 换个能用的账号，不要了就 stop`, false, null, false);
     return !told;
   }
   // 等着续接的任务轮到了：条件好了就开新会话，没好接着等
@@ -929,8 +961,9 @@ export class Scheduler {
     // 临近重置时优先等原号。全员耗尽时每遍都重选，旧号的采集断了也不拖住别家。
     if (wait?.preferOwn && (now < wait.reset || !fresh)) return;
     if (!wait && option?.pending) return;
-    if (!option?.available || (wait && !fresh)) {
-      const empty = option?.quota.state === 'empty', row = latest;
+    const early = option?.available && this.#early(task, option.quota);
+    if (early || !option?.available || (wait && !fresh)) {
+      const empty = early || option?.quota.state === 'empty', row = latest;
       const spare = (empty || wait) && previous ? await this.#spare(task, { waiting: wait }) : null;
       if (spare?.waitAt) {
         if (JSON.stringify(wait) !== JSON.stringify(spare.waitAt))
@@ -998,7 +1031,7 @@ export class Scheduler {
     const paused = { ...this.store.paused(), ...Object.fromEntries([...used].map((id) => [id, '这个任务已经用过'])) };
     for (const o of list) if (!paused[o.account] && (o.needsCompanyConfirm || unread(o))) paused[o.account] = o.needsCompanyConfirm ? '要用户确认' : '额度读不到';
     try {
-      const { account } = this.accounts.select({ client: task.client, model: task.model, effort: task.effort ?? 'none', category: task.category }, { paused, unloaded: this.#unloaded });
+      const { account } = this.accounts.select({ client: task.client, model: task.model, effort: task.effort ?? 'none', category: task.category }, { paused, unloaded: this.#unloaded, filterQuota: rows => this.#backgroundRows(rows, task.parent) });
       return { account, route: this.accounts.registry().accounts.find((a) => a.id === account).route };
     } catch (e) { if (e instanceof Rejected) return { why: brief(e.message) }; throw e; }
   }
@@ -1009,7 +1042,7 @@ export class Scheduler {
   #relayBoard(task, now) {
     const { board } = this.#board();
     const context = { board, parent: this.#parentChain(task.parent), now };
-    return { ...relaySettings(context), pick: (options, exclude) => candidates({ ...context, options, exclude, running: this.#runningIn(task.category, board, task.id),
+    return { ...relaySettings({ ...context, background: true }), pick: (options, exclude) => candidates({ ...context, options, exclude, running: this.#runningIn(task.category, board, task.id),
       category: task.category, difficulty: task.difficulty || 'normal', settings: this.settings }) };
   }
   #priorAttempts(task) {
@@ -1040,35 +1073,37 @@ export class Scheduler {
     if (named && /指定$/.test(task.pick_how ?? '')) return { why: '用户点名了账号，保留原任务交主窗处理' };
     const quota = this.accounts.quota(task.account);
     if (!waiting && !simulate && !reliable(quota, now)) return { why: '没有新鲜可信的额度读数，未接力' };
-    const resetAt = simulate ? null : threshold(quota, now)?.at ?? waiting?.reset ?? null;
-    if (!waiting && soon(resetAt, now, board)) return { relay: true, waitAt: { preferOwn: true, reset: resetAt },
+    const low = this.#low(task.account, quota, board.startBelow);
+    const early = !simulate && !!low;
+    const resetAt = simulate ? null : low?.at ?? threshold(quota, now)?.at ?? waiting?.reset ?? null;
+    if (!waiting && soon(resetAt, now, board)) return { relay: true, early, waitAt: { preferOwn: true, reset: resetAt, early },
       why: `${task.account} 即将在 ${localTime(resetAt)} 重置` };
     const same = !refused.has(task.client) && await this.#sameFamily(task, used, true);
-    if (same?.account) return { ...same, relay: true, resetAt };
-    const options = this.options({ category: task.category });
+    if (same?.account) return { ...same, relay: true, resetAt, early };
+    const options = this.#backgroundRows(this.options({ category: task.category }), task.parent);
     const exclude = options.filter(o => used.has(o.account) || refused.has(o.client) || o.client === task.client ||
       !reliable(o.quota, now) || o.quota.state !== 'ok').map(o => o.account);
     const { list, skipped, scope } = board.pick(options, exclude);
     const next = !named && list.find(t => !exclude.includes(t.account) && adapters[t.client]);
     if (next) {
       const route = this.accounts.registry().accounts.find(a => a.id === next.account)?.route;
-      return { ...next, effort: next.effort === 'none' ? null : next.effort, route: route ?? null, relay: true, resetAt };
+      return { ...next, effort: next.effort === 'none' ? null : next.effort, route: route ?? null, relay: true, resetAt, early };
     }
     const onLane = new Set(skipped.map(o => o.account));
     const first = firstReset(options, now, o => {
-      if (o.blocked !== o.quota.reason || o.needsCompanyConfirm || refused.has(o.client)) return false;
+      if ((!o.low && o.blocked !== o.quota.reason) || o.needsCompanyConfirm || refused.has(o.client)) return false;
       if (o.client === task.client) return o.permission === 'auto';
       return !named && onLane.has(o.account) && (o.permission === 'auto' || (scope === 'window' && o.permission === 'named'));
-    });
+    }, o => o.low ?? threshold(o.quota, now));
     const full = named ? [] : skipped.filter(o => o.full).map(o => o.account);
-    if (!waiting && !first && !full.length && quota.state !== 'empty') return { why: named ? '用户指定的客户端和型号不能换家' : '同家和看板上都没有可接力的账号' };
+    if (!waiting && !early && !first && !full.length && quota.state !== 'empty') return { why: named ? '用户指定的客户端和型号不能换家' : '同家和看板上都没有可接力的账号' };
     const resets = { ...waiting?.resets };
     for (const o of options) {
-      const at = threshold(o.quota, now)?.at;
+      const at = (o.low ?? threshold(o.quota, now))?.at;
       if (at && used.has(o.account)) resets[o.account] = at;
     }
     const earliest = first ?? (resetAt > now ? { account: task.account, at: resetAt } : null);
-    return { relay: true, waitAt: { reset: resetAt, resets }, why: full.length ? `${full.join('、')} 都满了，在等空出来` : earliest
+    return { relay: true, early, waitAt: { reset: resetAt, resets, early }, why: full.length ? `${full.join('、')} 都满了，在等空出来` : earliest
       ? `${earliest.account} 最早在 ${localTime(earliest.at)} 恢复` : '还读不到最早恢复时间，正在轮询可用账号' };
   }
 
@@ -1088,7 +1123,7 @@ export class Scheduler {
       const interrupted = signal && judge({ ...signal, client: task.client, text: progress ?? '' }).reason === 'quota';
       const trigger = !!run && !!threshold(this.accounts.quota(task.account), this.now());
       const why = !active ? '任务没在运行、正在停或等待审批' : !target ? '自动换号已关' : target.why ??
-        (simulate ? '模拟额度用完' : interrupted ? '本轮因额度用完中断' : trigger ? '额度读数已用完，仍需本轮报额度中断才换' : '还没有额度中断信号');
+        (simulate ? '模拟额度用完' : interrupted ? '本轮因额度用完中断' : target.early ? '额度已到后台交接线，等本轮写完续接' : trigger ? '额度读数已用完，仍需本轮报额度中断才换' : '还没有额度中断信号');
       if (!simulate) return { task: task.id, why, target, body, willRelay: !!(active && interrupted && target?.account) };
       if (!active || !target?.account) throw new Rejected('RELAY', why);
       this.#up();
@@ -1128,10 +1163,11 @@ export class Scheduler {
     hand ||= row ? JSON.parse(row.data).hand : null;
     if (to.relay) {
       const waiting = to.waitAt;
+      const cause = to.early ? '额度已到后台交接线' : '额度用完';
       const why = waiting ? '在等' + to.why : '换到 ' + to.account;
-      const tail = redact(`\n\n---\n（调度说明）账号 ${task.account} 额度用完，${why}。先核对现场，接着原任务做。${this.#said(task)}\n\n${this.#relayBody(task, text)}${hand ? '\n\n前一份续接说明\n' + hand : ''}`);
+      const tail = redact(`\n\n---\n（调度说明）账号 ${task.account} ${cause}，${why}。先核对现场，接着原任务做。${this.#said(task)}\n\n${this.#relayBody(task, text)}${hand ? '\n\n前一份续接说明：\n' + hand : ''}`);
       return this.#renew(task, run, { verdict, text, to: waiting ? null : to, hand: redact(hand), hold: waiting ? to.why : null,
-        quotaWait: waiting, detail: `额度用完，${why}`, tail });
+        quotaWait: waiting, detail: `${cause}，${why}`, tail });
     }
     return this.#renew(task, run, { verdict, text, to, hand, detail: `额度用完，换号：${task.account} → ${to.account}。${verdict.detail ?? ''}`,
       tail: `\n\n---\n（调度说明）这个任务前面可能已经做了一部分，因为账号 ${task.account} 的额度用完，换到同一家的 ${to.account} 开了新会话，看不到之前的对话。先核对现场：工作目录里已有的改动、提交和产物，做到哪一步了，再从没做完的地方接着做，别重做。${this.#said(task)}${hand ? `\n\n前一个会话留下的续接说明（之后可能又做了一些，以现场为准）：\n${hand}` : ''}` });
@@ -1146,7 +1182,7 @@ export class Scheduler {
       if (verdict.refusal) this.#inbox(task, run, 'partial-refusal', `有一部分拒绝，其余还在接着做：${brief(verdict.refusal.reason, 300)}`, false, null, false);
       this.store.run('UPDATE tasks SET agent_id=? WHERE id=?', agent, task.id);
       if (to) this.#changeAccount(task, to);
-      if (to?.relay) this.#inbox(task, run, 'quota-relay', `「${task.name}」因 ${task.account} 额度用完，交给 ${to.account} 接着做，编号不变。`, false, null, false);
+      if (to?.relay) this.#inbox(task, run, 'quota-relay', `「${task.name}」因 ${task.account} ${to.early ? '额度已到后台交接线' : '额度用完'}，交给 ${to.account} 接着做，编号不变。`, false, null, false);
       this.store.run('DELETE FROM sessions WHERE task=?', task.id);
       this.store.event(task.id, 'continued', { n: run.n, agent: old.agent, session: old.session, file: task.handoff, tail, hand, account: task.account, route: task.route,
         client: task.client, model: task.model, effort: task.effort, ...(quotaWait && { quotaWait }), ...(to?.resetAt && { resetAt: to.resetAt }), ...(dim.length ? { folded: dim.map((m) => m.id) } : {}), ...(to ? { from: task.account, to: to.account } : {}) });
@@ -1198,7 +1234,21 @@ export class Scheduler {
   async #remind({ id }, { id: runId }, snap) {
     const task = this.store.task(id), run = this.store.openRun(id);
     if (run?.id !== runId || run.agent !== task.agent_id || run.stopping || this.#terminal.has(id) || !switchOn(this.settings, 'auto-continue', undefined, task.client)) return;
-    const { ctx, now, record, engine, band, line } = this.#usage(task, snap), last = this.#reminded(task);
+    // 只在步骤之间插话。只能打断当前轮的客户端等自然续接，再由 #continue 核对额度。
+    const last = this.#reminded(task);
+    if (adapters[task.client].tiers.step === 'step' && !this.#blocked.has(task.account)) {
+      const notice = this.store.lastEvent(id, 'quota-reminded');
+      const reminded = notice && JSON.parse(notice.data).n === run.n;
+      if (!reminded && !last && this.#early(task, this.accounts.quota(task.account)) && !this.#handoff(task, run) &&
+          !this.store.pendingPermissions(id).length && !this.#subagents(task, run)?.running.length) {
+        const key = `quota-${id}-${run.n}`;
+        this.store.event(id, 'quota-reminded', { n: run.n });
+        try { await this.engine.send(task.agent_id, redlineNotice(null, task.handoff, CONTINUE_MARK), 'steer', key, task.account); }
+        catch (e) { this.fault('额度交接提醒未确认', e); }
+        return;
+      }
+    }
+    const { ctx, now, record, engine, band, line } = this.#usage(task, snap);
     if (!now) return;
     const bucket = bucketOf(now.used, line);
     if (bucket < 0) { if (last) this.store.event(id, 'context-reset', { n: run.n, used: now.used }); this.#over.delete(id); this.#unreminded.delete(id); return; } // 压缩过，下次越线重新提醒
@@ -2255,7 +2305,7 @@ export class Scheduler {
       const unchecked = needDifficulty(spec, input.shell);
       const actor = { sessionId: input.by, client: this.#clientOf(input.by) };
       const advice = this.#advice({ category: spec.category, difficulty: spec.difficulty ?? task.difficulty, parent: task.parent, exclude: this.#refusedAccounts(task.retry_of), except: task.id });
-      const context = { prefer: this.#prefer(advice), companyFallback: (account) => this.#refusedBefore(task.retry_of, account), unloaded: this.#unloaded, named: await this.#named(spec, actor),
+      const context = { filterQuota: rows => this.#backgroundRows(rows, task.parent), prefer: this.#prefer(advice), companyFallback: (account) => this.#refusedBefore(task.retry_of, account), unloaded: this.#unloaded, named: await this.#named(spec, actor),
         boardNamed: advice.list.some((x) => x.account === spec.account && x.namedByBoard) };
       const skipAuthorization = await this.#consent(spec, actor, context);
       const picked = this.accounts.select(spec, { ...context, skipAuthorization, paused: this.store.paused() });

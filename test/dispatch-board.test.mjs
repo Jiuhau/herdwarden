@@ -120,7 +120,7 @@ test('某个主窗自己的设置：没过期就用它的，到期自动回全�
   const rows = options([{ id: 'a1' }, { id: 'a2' }]);
   const board = boardOf({
     global: { lanes: { other: lane(['a1']) }, relay: { on: true, startBelow: 5, waitMinutes: 30 } },
-    windows: { w1: { name: '主窗一', until: new Date(NOW + HOUR).toISOString(), lanes: { other: lane(['a2'], 1) }, relay: { startBelow: 20 } },
+    windows: { w1: { name: '主窗一', until: new Date(NOW + HOUR).toISOString(), lanes: { other: lane(['a2'], 1) }, relay: { startBelow: 20, backgroundBelow: 12 } },
       w2: { name: '过期的', until: new Date(NOW - HOUR).toISOString(), lanes: { other: lane(['a2']) } },
       w3: { name: '一直', until: null, lanes: { other: lane(['a2']) } } },
   });
@@ -131,6 +131,8 @@ test('某个主窗自己的设置：没过期就用它的，到期自动回全�
   assert.deepEqual(at('没设过的窗').list.map((x) => x.account), ['a1']);
   assert.deepEqual(at(['续窗', 'w1']).list.map((x) => x.account), ['a2'], '续接链里第一个有设置的算数');
   // 接力设置：主窗没写的那几项用全局的
+  assert.equal(relaySettings({ parent: 'w1', board, now: NOW, background: true }).startBelow, 12);
+  assert.equal(relaySettings({ parent: 'w2', board, now: NOW, background: true }).startBelow, 5);
   assert.deepEqual(relaySettings({ parent: 'w1', board, now: NOW }), { on: true, startBelow: 20, waitMinutes: 30 });
   assert.deepEqual(relaySettings({ parent: 'w2', board, now: NOW }), { on: true, startBelow: 5, waitMinutes: 30 });
   // 返工 3：接力默认开着，没有看板文件时也按这份算

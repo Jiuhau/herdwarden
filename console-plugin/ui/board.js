@@ -168,7 +168,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
   }
   function relayNow() {
     const layers = [scope(), state.doc.global].map(function (x) { return (x && x.relay) || {}; });
-    return Object.assign({ on: true, startBelow: 5, waitMinutes: 30 }, layers[1], layers[0]);
+    return Object.assign({ on: true, startBelow: 5, backgroundBelow: 5, waitMinutes: 30 }, layers[1], layers[0]);
   }
   function setRelay(key, value, message) {
     return change(message, function () { scope().relay = Object.assign({}, scope().relay, { [key]: value }); });
@@ -334,7 +334,8 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
   function relay() {
     const r = relayNow(), off = editable() ? '' : ' disabled';
     return '<div class="board-row board-relay"><label><input type="checkbox" data-relay="on" data-k="relay-on"' + (r.on ? ' checked' : '') + off + '>额度快用完时自动换 AI 接着做</label>' +
-      '<label>剩余 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>% 时开始交接</label>' +
+      '<label>交互窗口剩余低于 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>% 时交接</label>' +
+      '<label>后台任务剩余低于 <input type="number" min="0" max="100" step="1" value="' + r.backgroundBelow + '" data-relay="backgroundBelow" data-k="relay-background"' + off + '>% 时交接</label>' +
       '<label><input type="number" min="0" max="600" step="5" value="' + r.waitMinutes + '" data-relay="waitMinutes" data-k="relay-wait"' + off + '> 分钟内重置则等原账号</label></div>';
   }
 
@@ -445,7 +446,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     if (t.matches('[data-max]')) return setAi(state.panel, 'max', Number(t.value), Number(t.value) ? '同时最多 ' + t.value + ' 个' : '不限个数');
     const key = t.getAttribute('data-relay');
     if (key === 'on') return setRelay('on', t.checked, t.checked ? '已开启自动交接' : '已关闭看板交接，同家自动换号仍可生效');
-    if (key) return setRelay(key, Math.max(0, Math.min(key === 'startBelow' ? 100 : 600, Math.round(Number(t.value) || 0))), '已改');
+    if (key) return setRelay(key, Math.max(0, Math.min(key === 'waitMinutes' ? 600 : 100, Math.round(Number(t.value) || 0))), '已改');
   }
   function onInput(e) {
     if (!e.target.matches('[data-min]')) return;

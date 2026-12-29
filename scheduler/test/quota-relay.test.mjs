@@ -32,6 +32,72 @@ afterEach(async () => {
 });
 after(async () => { await s?.stop({ force: true }); e?.clean(); });
 
+test('后台线独立生效，临界值可派，低于线跳过，回跳不反复派，降到零取消提前交接', async () => {
+  const settings = backgroundBelow => fs.writeFileSync(board, JSON.stringify({ version: 1, global: { relay: { startBelow: 50, backgroundBelow } } }));
+  const allowed = () => s.boardAdvice({ category: 'general', parent: 'main', difficulty: 'normal' }).order.some(o => o.account === 'c-one');
+  settings(25);
+  e.quota({ 'c-one': 25 });
+  assert.ok(allowed());
+  e.quota({ 'c-one': 24 });
+  assert.ok(!allowed());
+  await assert.rejects(s.dispatch(job('WORK 不分配')), /后台交接线/);
+  for (const left of [25, 24, 26]) {
+    e.quota({ 'c-one': left });
+    assert.ok(!allowed());
+  }
+  e.quota({ 'c-one': 27 });
+  assert.ok(allowed());
+  settings(0);
+  e.quota({ 'c-one': 24 });
+  assert.ok(allowed());
+  assert.equal((await ended((await s.dispatch(job('WORK 允许'))).id)).reason, 'done');
+});
+
+test('后台剩 4% 在步骤间提醒续接，同一任务只换一次，同家优先', async () => {
+  const { id } = await s.dispatch(job('LONG 提前交接'));
+  await until(() => s.store.session(id));
+  e.quota({ 'c-one': 4 });
+  const result = await ended(id);
+  assert.equal(result.reason, 'done', JSON.stringify(result));
+  assert.deepEqual(result.renewals, ['第 1 轮后换号：c-one → c-two']);
+  assert.equal(s.store.all("SELECT task FROM events WHERE task=? AND kind='quota-reminded'", id).length, 1);
+  assert.match(JSON.parse(s.store.lastEvent(id, 'continued').data).tail, /后台交接线.*目标甲，还差丙/s);
+});
+
+test('后台自定交接线，同家和看板都低先等，别家先恢复就交给它', async () => {
+  const doc = JSON.parse(fs.readFileSync(board));
+  doc.global.relay.backgroundBelow = 25;
+  fs.writeFileSync(board, JSON.stringify(doc));
+  const { id } = await s.dispatch(job('LONG 等恢复'));
+  await until(() => s.store.session(id));
+  const low = { 'c-one': 24, 'c-two': 24, 'x-one': 24, 'g-one': 24 };
+  e.quota(low);
+  await until(() => s.store.continueWaiting(id));
+  e.quota({ ...low, 'x-one': 25 });
+  await s.pump();
+  assert.ok(!s.store.openRun(id));
+  e.quota({ ...low, 'x-one': 80 });
+  await s.pump();
+  assert.equal((await ended(id)).reason, 'done');
+  assert.equal(s.store.task(id).account, 'x-one');
+  assert.ok(e.calls('x-one').some(c => c.method === 'turn/start' && c.params.includes('LONG 等恢复')));
+});
+
+test('点名或关闭接力，额度低时自然续接不自动换号', async () => {
+  for (const named of [true, false]) {
+    e.quota();
+    fs.writeFileSync(board, JSON.stringify({ version: 1, global: { relay: { on: named } } }));
+    const create = s.engine.create;
+    s.engine.create = async request => { e.quota({ 'c-one': 4 }); return create(request); };
+    try {
+      const { id } = await s.dispatch(job('HANDOFF-ONCE', named ? { chosenBy: 'user', userQuote: '就用 c-one' } : {}));
+      assert.equal((await ended(id)).reason, 'done');
+      assert.equal(s.store.task(id).account, 'c-one');
+      assert.ok(!s.store.lastEvent(id, 'quota-reminded'));
+    } finally { s.engine.create = create; }
+  }
+});
+
 test('只设置接力开关，没有排过这类任务时照默认分工跨家接手', async () => {
   fs.writeFileSync(board, JSON.stringify({ version: 1, global: { relay: { on: true } } }));
   empty('c-one', 'c-two');

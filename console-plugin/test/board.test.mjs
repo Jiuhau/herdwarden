@@ -149,11 +149,11 @@ test('某个主窗自己的设置：存得下、读得回，现在会派给谁�
   const { board } = make(t, { options: [option('a'), option('b')] });
   const first = await board.snapshot();
   const until = new Date(Date.now() + 3600_000).toISOString();
-  board.save({ rev: first.rev, board: doc({ other: flow('a') }, { windows: { w1: { name: '主窗一', until, lanes: { other: flow('b') }, relay: { startBelow: 20 } },
+  board.save({ rev: first.rev, board: doc({ other: flow('a') }, { windows: { w1: { name: '主窗一', until, lanes: { other: flow('b') }, relay: { startBelow: 20, backgroundBelow: 0 } },
     w9: { name: '过期的', until: new Date(Date.now() - 1000).toISOString(), lanes: { other: flow('b') } } } }) });
   const w1 = await board.snapshot({ window: 'w1' });
   assert.deepEqual(picked(w1, 'other'), ['b']);
-  assert.deepEqual(w1.windows.w1, { name: '主窗一', until, lanes: { other: { steps: [{ ais: [{ account: 'b', minWeekly: 0, levels: ['easy', 'normal', 'hard'], max: 0 }] }] } }, relay: { startBelow: 20 } });
+  assert.deepEqual(w1.windows.w1, { name: '主窗一', until, lanes: { other: { steps: [{ ais: [{ account: 'b', minWeekly: 0, levels: ['easy', 'normal', 'hard'], max: 0 }] }] } }, relay: { startBelow: 20, backgroundBelow: 0 } });
   assert.deepEqual(picked(await board.snapshot({ window: 'w9' }), 'other'), ['a'], '到期回全局');
   assert.deepEqual(w1.windowList.map((w) => [w.id, w.own]), [['w1', true]], '设置过期的那个不再列，它已经跟全局了');
 });
