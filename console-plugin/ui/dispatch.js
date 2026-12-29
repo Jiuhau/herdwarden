@@ -26,27 +26,27 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   function steps(d) {
     const rules = [
       '停用账号不派发',
-      '点名才用账号须附用户原话',
+      '「点名才用」须附用户原话，或加入主窗专属看板。全局看板无效',
       '额度低于 1% 不派发',
-      '任一周期剩余不足 10% 且两小时后才重置的先跳过；两小时内重置的照派，并标注可能中途用完',
+      '任一周期剩余不足 10% 时先跳过。两小时内重置仍可派，标注中途用尽风险。预计重置前用不完的周额度优先使用',
       d.skipOverride,
-      '额度未知或过期不拦截，排序靠后并标注原因及上次读数',
+      '额度未知或过期时排最后，标注原因及上次读数。重置前仍按旧读数限制低额度或已用尽的账号',
       '难度、AI、模型、档位、理由缺一退回',
-      '难度与型号不匹配时退回，见「难度和型号」',
-      '已配置看板的类别，派给看板外、不满足条件或前面步骤仍可用时退回并提示建议账号；用户指定除外',
+      '难度与型号明显不匹配时退回，见「难度和型号」',
+      '已配置看板的类别，派给看板外、不满足条件或前面步骤仍可用时退回并提示建议账号；用户当次点名除外，账号已满仍须排队',
       '同目录或同模拟器的任务排队执行',
-      '步骤设了数量上限且已满时走下一步；都满了则排队，先空出名额的先接',
+      '本步账号均达任务上限时进入下一步。所有合适账号都满时排队，先空出的先接',
       '后台任务不能再派活',
-      '自定义时段账号按当前时段档位计算'
+      '自定义时段按北京时间生效，见下表'
     ].filter(Boolean);
     function card(n, title, body) {
       return '<div class="flow-step"><div class="flow-head"><span class="flow-num">' + n + '</span><strong>' + title + '</strong></div>' + body + '</div>';
     }
-    return section('派活流程', '仅作说明，不发送给 AI。',
+    return section('一个活派给谁', '仅作说明，不发送给 AI。',
       '<div class="dispatch-flow">' +
-        card(1, 'AI 选', '<p>主窗按提示词评估难度，再照看板选定账号、模型、档位并填写理由；用户指定时优先。</p>') +
+        card(1, 'AI 选', '<p>主窗按提示词评估难度，再照看板选定账号、模型、档位并填写理由；用户当次点名时按指定执行。</p>') +
         card(2, '程序把关', '<p class="flow-sub">不合格就退回重选</p><ul>' + rules.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>') +
-        card(3, '程序挑号', '<p>按看板逐步匹配，前一步无人可用才进入下一步。并行步骤优先快重置且用不完的账号，其余按剩余额度多、在跑任务少分配，额度未知排最后；未配置类别按默认分工。</p>') +
+        card(3, '程序挑号', '<p>按看板逐步匹配，前一步无人可用才进入下一步。并行步骤优先快重置且用不完的账号，其余按剩余额度多、运行中任务少分配，额度未知排最后；未配置类别按默认分工。</p>') +
       '</div>' + difficultyNote(d.difficulty));
   }
 
@@ -57,7 +57,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       return '<li><b>' + esc(l.name) + '</b>' + (l.what ? '（' + esc(l.what) + '）' : '') + '：能用' + esc(l.allowed.join('；')) + '。其余退回。</li>';
     }).join('') + '</ul>' + x.notes.map(function (n) { return note(esc(n)); }).join('') +
       note('退回提示：' + esc(x.refused) + '。') +
-      (x.override ? note('用户指定越过时：' + esc(x.override) + '。') : '') + '</div>';
+      (x.override ? note('用户当次点名放行：' + esc(x.override) + '。') : '') + '</div>';
   }
 
   // What applies right now; with custom hours the scheduler works it out.
@@ -65,12 +65,12 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
 
   function nowText(a) {
     const mode = a.mode || modeOf(a); // the list's permission also covers accounts held back until you agree
-    if (mode === 'off' || !a.canDispatch) return '<span class="muted">不派活</span>';
-    if (a.available === null) return '<span class="muted">读不到</span>';
-    if (!a.available) return '<span class="bad">派不了：' + esc(a.blocked) + '</span>';
-    if (mode === 'named') return '<span class="warn">要你点名</span>';
-    if (a.needsConfirm) return '<span class="warn">今天要你同意' + esc(a.confirmNote || '') + '</span>';
-    return a.hint && a.hint.skip ? '<span class="warn">先跳过</span>' : '<span class="good">可以派</span>';
+    if (mode === 'off' || !a.canDispatch) return '<span class="muted">派活停用</span>';
+    if (a.available === null) return '<span class="muted">暂无法确认</span>';
+    if (!a.available) return '<span class="bad">无法派活：' + esc(a.blocked) + '</span>';
+    if (mode === 'named') return '<span class="warn">点名才用</span>';
+    if (a.needsConfirm) return '<span class="warn">今日需确认' + esc(a.confirmNote || '') + '</span>';
+    return a.hint && a.hint.skip ? '<span class="warn">先跳过</span>' : '<span class="good">可派活</span>';
   }
 
   // The list's own words: quota marks for an account that can be used, and why a reading is missing or old.
@@ -86,7 +86,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   }
 
   function accounts(d) {
-    return section('账号派活状态', '自动：AI 可自行选择。点名才用：仅用户指定时派发。停用：不派发。自定义：通过 AI 设定分时段档位。',
+    return section('账号派活状态', '自动：AI 可自行选择。点名才用：用户指定或主窗单独设置看板授权。停用：不派发。自定义：通过 AI 设定时段。有历史设置时先恢复，再点一次可修改。',
       '<div class="dispatch-accounts">' + d.accounts.map(function (a) {
         const tag = a.label !== a.vendor ? a.command || a.label : '';
         return '<div class="dispatch-account">' + renderAgentIcon({ tool: a.client, name: a.vendor }) +
@@ -110,7 +110,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   }
 
   function recent(d) {
-    if (!d.recent.length) return section('最近派的活', '', '<p class="dispatch-note">' + (d.error ? '暂不可读取。' : '暂无记录。') + '</p>');
+    if (!d.recent.length) return section('最近派的活', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>');
     const all = state.open.has('recent');
     return section('最近派的活', '点击条目查看详情。',
       '<div class="dispatch-recent">' + d.recent.slice(0, all ? d.recent.length : RECENT_SHOWN).map(function (t) {
@@ -166,7 +166,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
 
   function refusals(d) {
     const models = byModel(d.refusals);
-    if (!models.length) return section('拒绝记录', '', '<p class="dispatch-note">' + (d.error ? '暂不可读取。' : '暂无记录。') + '</p>');
+    if (!models.length) return section('谁拒绝过什么', '', '<p class="dispatch-note">' + (d.error ? '暂时无法读取。' : '暂无记录。') + '</p>');
     const whole = sum(models, 'refused');
     const partial = sum(models, 'partial');
     const chat = sum(models, 'inWindow');
@@ -174,7 +174,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       const list = models.filter(function (m) { return m.client === c; }).sort(function (a, b) { return (a.model === UNKNOWN) - (b.model === UNKNOWN) || b.sent - a.sent || b.inWindow - a.inWindow; });
       return { client: c, list: list, sent: sum(list, 'sent'), refused: sum(list, 'refused'), partial: sum(list, 'partial'), inWindow: sum(list, 'inWindow') };
     }).sort(function (a, b) { return b.sent - a.sent; });
-    return section('拒绝记录', '共安排 <strong>' + sum(models, 'sent') + '</strong> 次，拒绝 <strong>' + (whole + partial) + '</strong> 次（整项 ' + whole + ' 次，部分 ' + partial + ' 次）。' +
+    return section('谁拒绝过什么', '共安排 <strong>' + sum(models, 'sent') + '</strong> 次，拒绝 <strong>' + (whole + partial) + '</strong> 次（整项 ' + whole + ' 次，部分 ' + partial + ' 次）。' +
       (chat ? '另含窗口直接对话 ' + chat + ' 次，不计入占比。' : '') + '派发同类任务时提供给 AI 参考，不自动排除。',
       '<div class="refusal-board"><div class="refusal-row head"><span class="name">模型</span><span>安排</span><span>拒绝</span><span></span><span>占比</span><span>窗口里拒绝</span></div>' + clients.map(function (c) {
         return '<div class="refusal-client">' + renderAgentIcon({ tool: c.client, name: c.client }) + '<strong>' + esc(VENDORS[c.client] || c.client) + '</strong><span class="muted">安排 ' + c.sent + ' 次，拒绝 ' + (c.refused + c.partial) + ' 次' + (c.sent ? '，占 ' + share(c) : '') + '</span></div>' +
@@ -190,7 +190,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   function rateOf(x) { return x.judged ? Math.round(x.ability / x.judged * 1000) / 10 : null; }
   function able(x, rate) { return rate == null ? '—' : x.ability + ' 次 · ' + rate + '%'; }
   function few(small) { return small ? '<small class="muted">次数较少</small>' : ''; }
-  function guessed(n) { return n ? '<small class="muted">含 ' + n + ' 次推断</small>' : ''; }
+  function guessed(n) { return n ? '<small class="muted">含 ' + n + ' 次按旧记录推断</small>' : ''; }
 
   function levelOf(x) { return LEVELS.findIndex(function (l) { return l[0] === (x.difficulty || null); }); }
 
@@ -287,7 +287,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     const o = d.outcomes;
     const title = '模型任务未完成统计';
     const plainNote = function (text) { return section(title, '', '<p class="dispatch-note">' + text + '</p>'); };
-    if (d.error && (!o || o.state !== 'ok')) return plainNote('暂不可读取。');
+    if (d.error && (!o || o.state !== 'ok')) return plainNote('暂时无法读取。');
     if (!o || o.state === 'old') return plainNote('重启调度程序后生成数据。');
     if (o.state !== 'ok') return plainNote('读取失败：' + esc(o.error));
     // an older scheduler gives neither the split nor the rounds: then the table looks as it used to
@@ -412,7 +412,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
   }
 
   function html(d) {
-    return (d.error ? '<div class="alert-box visible warn" role="status"><span>' + esc(d.error) + '。规则和提示词照常能看。</span></div>' : '') +
+    return (d.error ? '<div class="alert-box visible warn" role="status"><span>' + esc(d.error) + '。仍可查看规则和提示词。</span></div>' : '') +
       '<div id="board-host"></div>' + steps(d) + accounts(d) + prompts(d) + recent(d) + refusals(d) + outcomes(d) + timers();
   }
 
@@ -465,9 +465,9 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     render();
     try {
       await apiPost('/api/access/dispatch', body);
-      showToast('已改成「' + label + '」');
+      showToast('已设为「' + label + '」');
     } catch (err) {
-      showToast(err.message || '没改成');
+      showToast(err.message || '修改失败');
     }
     state.busy = false;
     await load();
@@ -481,7 +481,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
       await apiPost('/api/access/restore-schedule', { account: a.id });
       showToast('已恢复自定义时段：' + a.lastSchedule + '。再次点击「自定义」可修改。');
     } catch (err) {
-      showToast(err.message || '没恢复成');
+      showToast(err.message || '恢复失败');
     }
     state.busy = false;
     await load();
@@ -546,12 +546,12 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     renderAgentIcon: host.renderAgentIcon, topbar: host.topbar, isActive: function () { return host.isActive('dispatch'); },
     askSchedule: function (id, name, now) {
       return host.addAgent.ask({ body: { schedule: id }, preferred: id, draft: id, title: '自定义时间 · ' + name, now: now,
-        label: '想让它什么时候能派', example: '工作日白天停用，晚上和周末自动',
+        label: '可派活时段', example: '工作日白天停用，晚上和周末自动',
         hint: '将在新窗口设定时段，如需调整也在该窗口操作。到点自动切换档位，不中断运行中的任务。' });
     },
     askPrompt: function (id, title) {
       return host.addAgent.ask({ body: { prompt: id }, draft: id, title: '改提示词 · ' + title,
-        label: '想怎么改', example: '写界面的活优先给 Claude，Kimi 只做查资料',
+        label: '修改要求', example: '写界面的活优先给 Claude，Kimi 只做查资料',
         hint: '将在新窗口展示改前改后，经同意后写入，如需调整也在该窗口操作。' });
     },
     openTask: host.openTask

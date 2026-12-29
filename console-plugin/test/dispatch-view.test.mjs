@@ -16,15 +16,15 @@ const data = (x) => ({ error: '', accounts: [], prompts: [], recent: [], refusal
 
 test('each account says whether it can be used right now', () => {
   const now = (x) => /class="now">(.*?)<\/div>/.exec(view().html(data({ accounts: [account(x)] })))[1];
-  assert.match(now({}), /可以派/);
-  assert.match(now({ needsConfirm: true }), /要你同意/);
-  assert.match(now({ dispatch: 'named' }), /要你点名/);
-  assert.match(now({ dispatch: 'named', needsConfirm: true }), /要你点名/);
-  assert.match(now({ available: false, blocked: '本周额度用完' }), /派不了：本周额度用完/);
-  assert.match(now({ dispatch: 'off', available: false, blocked: '已停用' }), /不派活/);
-  assert.match(now({ available: null }), /读不到/);
-  assert.match(now({ dispatch: 'named', schedule: '周五 自动', mode: 'auto' }), /可以派.*周五 自动/);
-  assert.match(now({ dispatch: 'auto', schedule: '白天停用', mode: 'off', available: false, blocked: 'x' }), /不派活/);
+  assert.match(now({}), /可派活/);
+  assert.match(now({ needsConfirm: true }), /需确认/);
+  assert.match(now({ dispatch: 'named' }), /点名才用/);
+  assert.match(now({ dispatch: 'named', needsConfirm: true }), /点名才用/);
+  assert.match(now({ available: false, blocked: '本周额度用完' }), /无法派活：本周额度用完/);
+  assert.match(now({ dispatch: 'off', available: false, blocked: '已停用' }), /派活停用/);
+  assert.match(now({ available: null }), /暂无法确认/);
+  assert.match(now({ dispatch: 'named', schedule: '周五 自动', mode: 'auto' }), /可派活.*周五 自动/);
+  assert.match(now({ dispatch: 'auto', schedule: '白天停用', mode: 'off', available: false, blocked: 'x' }), /派活停用/);
 });
 
 test('with custom hours only that switch is on', () => {
@@ -36,7 +36,7 @@ test('with custom hours only that switch is on', () => {
 test('rules and prompts stay readable without the scheduler, and nothing is put on the page as markup', () => {
   const html = view().html(data({ error: '调度程序没启动', accounts: [account({ vendor: EVIL, blocked: EVIL, available: false })], prompts: [{ title: EVIL, when: EVIL, path: EVIL, text: EVIL, error: '' }],
     recent: [{ id: EVIL, at: 1, name: EVIL, account: EVIL, model: EVIL, byUser: true, quote: EVIL, reason: EVIL, statusText: EVIL }], refusals: [{ client: EVIL, model: EVIL, category: EVIL, dispatched: 1, refused: 1, partial: 0 }] }));
-  assert.match(html, /照常能看[\s\S]*程序把关[\s\S]*不足 10%/);
+  assert.match(html, /仍可查看[\s\S]*程序把关[\s\S]*不足 10%/);
   assert.doesNotMatch(html, /<img|<script/i);
 });
 
@@ -57,7 +57,7 @@ test('work not done: merged levels divide the counts again, and pending stays ou
     stat({ category: 'ui', dispatched: 8, judged: 8, firstPass: 8, rate: 0, unclearTask: 2 })]));
   assert.match(html, /2 次 · 20%/); // 2 / 10, not the average of 100 and 0
   assert.match(html, /12 次<small class="muted">2 次待结论/);
-  assert.match(html, /含 1 次推断/);
+  assert.match(html, /含 1 次按旧记录推断/);
   assert.match(html, /建议加档：没有/);
   assert.doesNotMatch(html, /次数较少/); // merged it is 10
   assert.match(board(ok([stat({ dispatched: 2, judged: 2, rate: 0, smallSample: true })])), /<small class="muted">次数较少/);
@@ -84,28 +84,28 @@ test('work not done: no data, an older scheduler and a failing one only change t
   assert.match(board(undefined), /重启调度程序后生成数据/);
   assert.match(board({ state: 'error', error: EVIL, stats: [], items: [] }), /读取失败：/);
   assert.doesNotMatch(board({ state: 'error', error: EVIL, stats: [], items: [] }), /<img|<script/i);
-  assert.match(board({ state: 'error', error: 'x', stats: [], items: [] }, { error: '调度程序没启动' }), /暂不可读取/);
-  assert.match(view().html(data({ outcomes: { state: 'old' } })), /拒绝记录[\s\S]*模型任务未完成统计/);
+  assert.match(board({ state: 'error', error: 'x', stats: [], items: [] }, { error: '调度程序没启动' }), /暂时无法读取/);
+  assert.match(view().html(data({ outcomes: { state: 'old' } })), /谁拒绝过什么[\s\S]*模型任务未完成统计/);
 });
 
 const nowCell = (x) => /class="now">(.*?)<\/div>/.exec(view().html(data({ accounts: [account(x)] })))[1];
 
 test('the list\'s marks and words are shown as given', () => {
   assert.match(nowCell({ mode: 'auto', hint: { skip: '5 小时额度只剩 6%，同类里跳过' } }), /先跳过<\/span><small>5 小时额度只剩 6%，同类里跳过/);
-  assert.doesNotMatch(nowCell({ mode: 'auto', hint: { skip: 'x' } }), /可以派/);
-  assert.match(nowCell({ dispatch: 'named', mode: 'named', hint: { skip: '只剩 6%' } }), /要你点名<\/span><small>只剩 6%/);
-  assert.match(nowCell({ mode: 'auto', hint: { use_first: '同类里优先', caution: '可能中途用完' } }), /可以派<\/span><small>同类里优先<\/small><small>可能中途用完/);
-  assert.match(nowCell({ mode: 'auto', quotaText: '读不到：线路没通' }), /可以派<\/span><small>读不到：线路没通/);
-  assert.match(nowCell({ mode: 'auto', available: false, blocked: '本周额度用完', hint: { skip: '不该显示' } }), /^<span class="bad">派不了：本周额度用完<\/span>$/);
-  assert.match(nowCell({ dispatch: 'auto', mode: 'named', notice: '怎么同意' }), /要你点名<\/span><small>怎么同意/);
+  assert.doesNotMatch(nowCell({ mode: 'auto', hint: { skip: 'x' } }), /可派活/);
+  assert.match(nowCell({ dispatch: 'named', mode: 'named', hint: { skip: '只剩 6%' } }), /点名才用<\/span><small>只剩 6%/);
+  assert.match(nowCell({ mode: 'auto', hint: { use_first: '同类里优先', caution: '可能中途用完' } }), /可派活<\/span><small>同类里优先<\/small><small>可能中途用完/);
+  assert.match(nowCell({ mode: 'auto', quotaText: '读不到：线路没通' }), /可派活<\/span><small>读不到：线路没通/);
+  assert.match(nowCell({ mode: 'auto', available: false, blocked: '本周额度用完', hint: { skip: '不该显示' } }), /^<span class="bad">无法派活：本周额度用完<\/span>$/);
+  assert.match(nowCell({ dispatch: 'auto', mode: 'named', notice: '怎么同意' }), /点名才用<\/span><small>怎么同意/);
   assert.match(nowCell({ mode: 'auto', quotaText: EVIL }), /<small>&#60;img/);
 });
 
 test('the rules on the page are the current ones', () => {
   const html = view().html(data({ skipOverride: SKIP_PLAIN }));
-  assert.match(html, /两小时内重置的照派/);
+  assert.match(html, /两小时内重置仍可派/);
   assert.match(html, /摘你说过的一句话就能放行/);
-  assert.match(html, /额度未知或过期不拦截，排序靠后并标注原因及上次读数/);
+  assert.match(html, /额度未知或过期时排最后，标注原因及上次读数/);
   assert.doesNotMatch(html, /5 小时不到|undefined/);
 });
 

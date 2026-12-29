@@ -246,7 +246,7 @@ export class Tasks {
           if (settled) return;
           let value;
           try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return fail(new SchedulerError('调度程序返回格式异常', 'FORMAT')); }
-          if (response.statusCode === 401) return fail(new SchedulerError('调度程序口令不匹配，请重启后重试', 'TOKEN'));
+          if (response.statusCode === 401) return fail(new SchedulerError('调度程序口令不匹配，请重启调度程序后重试', 'TOKEN'));
           settled = true;
           clearTimeout(timer);
           if (isObject(value) && value.ok === true) return resolve(value.result);
@@ -536,7 +536,7 @@ export class Tasks {
     if (this.starting) return { ok: true, starting: true };
     this.starting = true;
     this.startError = '';
-    Promise.resolve().then(this.startCommand).then((error) => error, () => '启动超时，未返回结果').then((error) => {
+    Promise.resolve().then(this.startCommand).then((error) => error, () => '未能确认调度程序是否启动').then((error) => {
       this.starting = false;
       this.startError = field(error || '', 600);
       this.wake();
@@ -861,7 +861,7 @@ export class Tasks {
   async asked(stats) {
     const out = [], tasks = new Map(stats.tasks.map((t) => [t.id, t])), asked = new Map();
     for (const item of await this.call('inbox', { forUser: true })) {
-      if (item.kind === 'permission') { if (!asked.has(item.task)) asked.set(item.task, '待用户决定'); }
+      if (item.kind === 'permission') { if (!asked.has(item.task)) asked.set(item.task, '主窗请用户决定'); }
       else out.push({ id: `note:${item.id}`, kind: 'note', note: item.id, task: item.task, title: item.name, text: field(item.summary, 600), at: item.at });
     }
     const alone = [...tasks.values()].filter((t) => t.status.code === 'permission' && !asked.has(t.id));
@@ -869,7 +869,7 @@ export class Tasks {
       const targets = await this.targets();
       if (targets) {
         const live = new Set([...targets.values()].map((i) => i.session));
-        for (const t of alone) if (!live.has(t.parent)) asked.set(t.id, '主窗已关闭，需用户决定');
+        for (const t of alone) if (!live.has(t.parent)) asked.set(t.id, '未找到主窗，需用户决定');
       }
     }
     for (const [task, why] of asked) {

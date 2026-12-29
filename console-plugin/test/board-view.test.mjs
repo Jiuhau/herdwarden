@@ -41,7 +41,7 @@ test('一次只画一类，别的只在标签上写现状', () => {
   const { v, html } = view();
   assert.match(html(), /前端任务进入/);
   assert.doesNotMatch(html(), /写文档任务进入/);
-  assert.match(html(), /data-tab="ui"[^>]*aria-selected="true"[\s\S]*?<b>前端<\/b><small>给 Codex b · 在跑 1 · 排队 1</);
+  assert.match(html(), /data-tab="ui"[^>]*aria-selected="true"[\s\S]*?<b>前端<\/b><small>给 Codex b · 运行中 1 · 排队 1</);
   assert.match(html(), /<b>写文档<\/b><small>给 Codex c</);
   assert.match(html(), /<b>其余的活<\/b><small><span class="warn">无人可用，排队</);
   v.state.tab = 'c-1';
@@ -64,7 +64,7 @@ test('并行的画成一框；箭头上写这一步的条件；设过的条件�
   v.state.doc.global.lanes.ui.steps[0].ais[0].minWeekly = 50;
   v.state.doc.global.lanes.ui.steps[1].ais[1].max = 2;
   assert.match(html(), /flow-stage many" data-step="1"><small class="flow-many">并行，按额度分/);
-  assert.match(html(), /data-slot="1"[\s\S]*?<small>低于 50% 时跳过<\/small>/);
+  assert.match(html(), /data-slot="1"[\s\S]*?<small>周额度低于 50% 时跳过<\/small>/);
   assert.match(html(), /剩 50% 以上/);
   assert.match(html(), /最多 2 个/);
   assert.match(html(), /快重置，优先使用/);
@@ -84,8 +84,8 @@ test('额度：剩多少画出来，快用完变色，多久重置放悬停；�
 
 test('谁都不派和还没排过，说法不一样', () => {
   const emptied = view({ global: { lanes: { ui: flow('') }, relay: null } }).html();
-  assert.match(emptied, /不派发任何账号，任务将被退回/);
-  assert.match(emptied, /<b>前端<\/b><small><span class="bad">谁都不派/);
+  assert.match(emptied, /此类任务将被退回，用户当次点名除外/);
+  assert.match(emptied, /<b>前端<\/b><small><span class="bad">不自动派活/);
   assert.match(view({ global: { lanes: {}, relay: null }, defaults: { ui: [] } }).html(), /无可用自动派活账号/);
 });
 
@@ -214,12 +214,12 @@ test('名字已经带了客户端名就不再加前缀；各家颜色按名单�
 
 test('在跑和排队的收成一行，展开看明细；接力三项都在；读不到、坏文件说清楚', () => {
   const html = view({ problems: ['看板是第 9 版'], error: '调度程序没在跑' }).html();
-  assert.match(html, /<summary[^>]*>在跑 1 个，排队 1 个<\/summary>[\s\S]*在跑的[\s\S]*等「在跑的」结束/);
+  assert.match(html, /<summary[^>]*>运行中 1 个，排队 1 个<\/summary>[\s\S]*在跑的[\s\S]*等「在跑的」结束/);
   assert.match(html, /data-relay="on"[^>]*checked/);
   assert.match(html, /value="5" data-relay="startBelow"/);
   assert.match(html, /value="30" data-relay="waitMinutes"/);
   assert.match(html, /第 9 版/);
-  assert.match(html, /调度暂不可用：调度程序没在跑。顺序修改仍可保存/);
+  assert.match(html, /无法读取调度数据：调度程序没在跑。顺序修改仍可保存/);
 });
 
 test('名字、说明、原因里的尖括号一律当文字', () => {

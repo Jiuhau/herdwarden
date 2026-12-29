@@ -343,7 +343,7 @@
     login: {
       label: function () { return '需登录'; },
       body: function (item) {
-        return '<p>' + (item.command ? '在终端运行 <code>' + esc(item.command) + '</code> 完成登录，' : '登录后') + '再到「额度」页点击「刷新」。</p><p class="impact">' + esc(item.text) + '</p>' +
+        return '<p>' + (item.command ? '在命令行窗口运行 <code>' + esc(item.command) + '</code> 完成登录，' : '登录后') + '再到「额度」页点击「刷新」。</p><p class="impact">' + esc(item.text) + '</p>' +
           (item.command ? '<div class="btn-row">' + host.todo.button('copy', item, '复制命令') + '</div>' : '');
       }
     },

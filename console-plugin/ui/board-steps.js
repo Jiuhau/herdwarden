@@ -70,7 +70,7 @@ window.BoardSteps = (function () {
     const words = takes.map(function (a) { return a.minWeekly + '|' + a.max; });
     if (words.some(function (w) { return w !== words[0]; })) return '均不可用时跳过';
     const a = takes[0];
-    return all + (a.minWeekly ? '低于 ' + a.minWeekly + '% ' : '无额度') + (a.max ? '或达 ' + a.max + ' 个' : '') + '时跳过';
+    return all + (a.minWeekly ? '周额度低于 ' + a.minWeekly + '% ' : '无额度') + (a.max ? '或运行满 ' + a.max + ' 个任务' : '') + '时跳过';
   }
   /** 一个 AI 设过的条件，没设过是空的。 */
   function limits(a) {
