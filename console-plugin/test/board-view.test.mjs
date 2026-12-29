@@ -215,9 +215,9 @@ test('名字已经带了客户端名就不再加前缀；各家颜色按名单�
 test('在跑和排队的收成一行，展开看明细；接力三项都在；读不到、坏文件说清楚', () => {
   const html = view({ problems: ['看板是第 9 版'], error: '调度程序没在跑' }).html();
   assert.match(html, /<summary[^>]*>运行中 1 个，排队 1 个<\/summary>[\s\S]*在跑的[\s\S]*等「在跑的」结束/);
-  assert.match(html, /data-relay="on"[^>]*checked/);
-  assert.match(html, /value="5" data-relay="startBelow"/);
-  assert.match(html, /value="30" data-relay="waitMinutes"/);
+  assert.match(html, /data-relay="on"[^>]*checked>额度快用完时自动换 AI 接着做/);
+  assert.match(html, /剩余 <input[^>]*value="5" data-relay="startBelow"[^>]*>% 时开始交接/);
+  assert.match(html, /value="30" data-relay="waitMinutes"[^>]*> 分钟内重置则等原账号/);
   assert.match(html, /第 9 版/);
   assert.match(html, /无法读取调度数据：调度程序没在跑。顺序修改仍可保存/);
 });
