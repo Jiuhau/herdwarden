@@ -183,5 +183,7 @@ export default {
     read: (r) => /blocked by content safety filters/.test(r.error ?? '') ? { at: Date.parse(r.created_at), model: r.model } : null,
     model: (model) => model.replace(/^(gemini.*)-(?:low|medium|high)$/, '$1') },
 
+  statusPage: { url: 'https://status.cloud.google.com/incidents.json', pageUrl: 'https://status.cloud.google.com/', format: 'gcp-incidents', label: 'Google Cloud', servicePattern: 'gemini|vertex|generative|cloud code' },
+
   window,
 };

@@ -52,6 +52,7 @@ async function integrationState(herdr, id, env) {
 export async function integrationItems(ctx, registry) {
   const herdr = herdrProgram(ctx), items = [], seen = new Set();
   for (const account of registry.accounts) {
+    if (!account || typeof account.home !== 'string') continue;
     const client = account.client, id = integrationOf(client)?.id;
     if (!id || !ctx.found[client]) continue;
     const key = `integration:${client}:${path.resolve(account.home).toLowerCase()}`;

@@ -50,9 +50,10 @@ async function windowTellActivity(env, manager) {
 
 export async function loadSettings(env = process.env, root = ROOT) {
   const manager = managerDir(env, root);
-  const [{ loadConfig }, { realHerdr }, { dataPaths }, { createStoredQuotaReader }, selection, difficulty, dispatchBoard] = await Promise.all([
+  const [{ loadConfig }, { realHerdr }, { dataPaths }, { createStoredQuotaReader }, { createProviderStatusMonitor }, selection, difficulty, dispatchBoard] = await Promise.all([
     fromManager(manager, 'src/config.mjs'), fromManager(manager, 'src/channel.mjs'),
-    fromManager(manager, 'quota/lib/state.mjs'), fromManager(manager, 'quota/lib/stored.mjs'), fromManager(manager, 'src/selection.mjs'),
+    fromManager(manager, 'quota/lib/state.mjs'), fromManager(manager, 'quota/lib/stored.mjs'),
+    fromManager(manager, 'quota/lib/provider-status.mjs'), fromManager(manager, 'src/selection.mjs'),
     fromManager(manager, 'src/difficulty.mjs'), fromManager(manager, 'src/dispatch-board.mjs')
   ]);
   const config = loadConfig(env);
@@ -93,6 +94,16 @@ export async function loadSettings(env = process.env, root = ROOT) {
     },
     quotaWarnings: () => {
       try { return loadConfig(env).warnings; } catch (error) { return [error.message]; }
+    },
+    providerStatus: config.providerStatus,
+    createProviderStatus: ({ onChange } = {}) => {
+      let current = config.providerStatus;
+      try { current = loadConfig(env).providerStatus; } catch {}
+      return createProviderStatusMonitor({
+        config: current,
+        cacheFile: path.join(stateDir, 'provider-status.json'),
+        onChange,
+      });
     },
     searchPath: texts(own.searchPath, ['~/.local/bin']).map(expand),
     schedulerData: sched.data || config.scheduler.data,

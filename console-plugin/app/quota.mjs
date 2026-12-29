@@ -184,6 +184,39 @@ export function exhaustedResetText(details, now = new Date()) {
 
 export const isVerificationUrl = (url) => typeof url === 'string' && url.startsWith(GOOGLE_VERIFY_PREFIX);
 
+export function formatForecast(forecast, now = new Date()) {
+  if (!isObject(forecast)) return null;
+  const rate = typeof forecast.ratePerHour === 'number' && Number.isFinite(forecast.ratePerHour)
+    ? `约 ${forecast.ratePerHour}%/小时` : '';
+  if (forecast.state === 'lasts_until_reset') {
+    return {
+      text: '预计可撑到重置',
+      tone: 'ok',
+      title: rate ? `按当前速率预计可撑到重置（${rate}）` : '预计可撑到重置',
+    };
+  }
+  if (forecast.state === 'will_exhaust') {
+    const exhaustAt = asDate(forecast.exhaustAt);
+    const tone = forecast.tone === 'danger' ? 'danger' : 'warn';
+    if (!exhaustAt || exhaustAt <= now) {
+      return {
+        text: '按当前速率即将耗尽',
+        tone: 'danger',
+        title: rate ? `按当前速率即将耗尽（${rate}）` : '按当前速率即将耗尽',
+      };
+    }
+    const when = clockText(exhaustAt, now);
+    const left = formatResetRemaining(exhaustAt, now).replace(/^剩 /, '');
+    const details = [`剩 ${left}`, rate].filter(Boolean).join('，');
+    return {
+      text: `按当前速率约 ${when} 耗尽`,
+      tone,
+      title: details ? `按当前速率约 ${when} 耗尽（${details}）` : `按当前速率约 ${when} 耗尽`,
+    };
+  }
+  return null;
+}
+
 export function quotaView(agent, row, group, now = new Date()) {
   const quota = isObject(row.quota) ? row.quota : {};
   const only = loginOnlyMeta(agent, row);
@@ -211,23 +244,30 @@ export function quotaView(agent, row, group, now = new Date()) {
   return { kind: 'cycles', cycles: details.map(([label, window]) => {
     const [percentText, percentValue, resetText] = windowInfo(window, now);
     const severity = percentValue === null ? 'normal' : percentValue <= 10 ? 'danger' : percentValue <= 20 ? 'warn' : 'normal';
-    return { label, percentText, percentValue, resetText, severity };
+    const forecast = quota.status === 'ok' && percentValue !== null ? formatForecast(window.forecast, now) : null;
+    return {
+      label, percentText, percentValue, resetText, severity,
+      ...(forecast ? { forecastText: forecast.text, forecastTone: forecast.tone, forecastTitle: forecast.title } : {}),
+    };
   }) };
 }
 
-export function statusCards(agents, rows, { order = [], now = new Date() } = {}) {
+export function statusCards(agents, rows, { order = [], now = new Date(), providerStatus = [] } = {}) {
+  const statusByTool = new Map((Array.isArray(providerStatus) ? providerStatus : []).filter(isObject).map((item) => [item.tool, item]));
   const cards = agents.map((agent) => {
     const row = rows[agent.account] || {};
     const only = loginOnlyMeta(agent, row);
     const sub = only ? primarySubscription(only, row) : null;
     const [auth, authNote] = authInfo(row);
     const [plan, billing] = subscriptionInfo(agent, row);
+    const service = statusByTool.get(agent.tool);
     return {
       key: agent.key, name: agent.name, label: agent.label, subLabel: only ? field(sub?.name) : '', tool: agent.tool, account: agent.account, source: agent.source,
       hasShared: agent.tool === 'agy', sharedLabel: agent.tool === 'agy' ? `${AGY_SHARED} 共享额度` : '',
       auth, authNote, signedIn: loginOf(row).auth === 'in' && Boolean(agent.tool), plan, billing,
       quota: quotaView(agent, row, null, now), quotaNote: quotaNote(agent, row, now),
       sharedQuota: agent.tool === 'agy' ? quotaView(agent, row, AGY_SHARED, now) : null,
+      ...(service ? { providerStatus: service } : {}),
     };
   });
   if (order.length) {
@@ -306,11 +346,14 @@ export function collect(settings, accounts, fresh, onRow, { env = process.env, s
 
 /** 额度页背后的常驻部分：定时刷新、逐个到达、卡片顺序。 */
 export class Quota {
-  constructor(settings, { collector = collect, onChange = () => {}, idle = () => false } = {}) {
+  constructor(settings, { collector = collect, providerStatus = null, onChange = () => {}, idle = () => false } = {}) {
     this.settings = settings;
     this.idle = idle;
     this.collector = collector;
     this.onChange = onChange;
+    this.providerStatus = providerStatus ?? (settings.createProviderStatus
+      ? settings.createProviderStatus({ onChange: () => this.onChange() })
+      : null);
     this.orderFile = path.join(settings.stateDir, 'card-order.json');
     this.adoptOrder();
     this.links = new Map();
@@ -400,7 +443,8 @@ export class Quota {
 
   snapshot() {
     const accounts = readAccounts(this.registry());
-    const agents = statusCards(cardsFor(accounts), this.rows, { order: this.order() });
+    const providerStatus = this.providerStatus ? this.providerStatus.snapshot(accounts.map((a) => a.tool)) : [];
+    const agents = statusCards(cardsFor(accounts), this.rows, { order: this.order(), providerStatus });
     return {
       ok: true,
       agents: agents.map(agent => this.pending && agent.source && !this.arrived.has(agent.account)
@@ -408,12 +452,21 @@ export class Quota {
       registry: accounts.map((a) => ({ account: a.id, tool: a.tool, vendor: a.vendor, label: `${a.vendor} · ${a.label}`, command: a.command || a.label })),
       pending: this.pending,
       statusText: this.statusText(),
+      ...(providerStatus.length ? { providerStatus } : {}),
     };
+  }
+
+  /** 异步刷新官方服务状态页，绝不阻塞或拖慢额度刷新。 */
+  refreshProviderStatus() {
+    if (!this.providerStatus || this.abort.signal.aborted) return;
+    const tools = readAccounts(this.registry()).map((a) => a.tool);
+    Promise.resolve().then(() => this.providerStatus.refresh(tools)).catch(() => {});
   }
 
   /** 定时查时手点一次就排上一轮强制刷新，多个点击共用这一轮。 */
   refresh(fresh = false) {
     if (this.abort.signal.aborted) return Promise.resolve();
+    this.refreshProviderStatus();
     if (this.pending) {
       if (fresh && !this.fresh && this.queued !== true) {
         this.queued = true;

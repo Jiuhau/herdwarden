@@ -1,6 +1,6 @@
 # Herdwarden
 
-Herdwarden coordinates AI coding agents in Herdr on Windows through a write gateway, background scheduling, window handoffs and account quota tracking.
+**Windows multi-CLI real-subscription scheduler**: quota-aware board routing, automatic cross-provider relay on limits, context-limit window handoffs, a Herdr write-guard gateway, exhaustion forecasts, and official provider status indicators.
 
 ![MIT License](https://img.shields.io/badge/License-MIT-green)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
@@ -17,10 +17,11 @@ Herdwarden coordinates AI coding agents in Herdr on Windows through a write gate
 
 | Capability | Description |
 | --- | --- |
-| Herdr write gateway | Blocks guarded writes by default to prevent accidental pane closure, input or shutdown. |
-| Background scheduling and isolation | Assigns tasks to accounts, runs them in separate sessions and records results. |
-| Window lifecycle and handoffs | Opens, names and closes windows, supports user takeover and transfers work near the context limit. |
-| Account quotas and selection | Tracks remaining quota and reset times and selects accounts according to configuration. |
+| Quota-aware board routing | Orders clients and accounts per task type on the dispatch board using live remaining quota. |
+| Cross-provider limit relay | Automatically relays tasks to fallback accounts or providers when a limit or throttle is hit. |
+| Context-limit window handoffs | Opens a fresh window and hands off work as context approaches its limit to keep long tasks moving. |
+| Herdr write-guard gateway | Blocks guarded writes by default to prevent accidental pane closure, input or shutdown. |
+| Exhaustion forecast & official status | Estimates time to exhaustion (or confirms a window lasts until reset) from recent burn rate, and polls public provider status pages to separate outages from local network issues. |
 
 ## Companion projects
 
@@ -43,6 +44,18 @@ Herdwarden coordinates AI coding agents in Herdr on Windows through a write gate
 Windows 10/11, Node.js 24.2+, upstream Herdr (tested with 0.9.5) and at least one supported client signed in. A clean Windows installation remains untested.
 
 Background dispatch and packaging require Python 3.11+. Claude dispatch, window creation and quota checks require PowerShell 7. Building from source requires Git. Bash launch scripts require Git Bash.
+
+### Quick one-line install (optional)
+
+The bootstrap script downloads exclusively over HTTPS from `github.com/Jiuhau/herdwarden`, enforces SHA-256 verification, extracts the archive, and runs `scripts/install.mjs`. Preview with `-DryRun` first.
+
+```powershell
+# Preview without downloading or installing
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Jiuhau/herdwarden/main/scripts/bootstrap.ps1'))) -DryRun
+
+# Install latest (or pass -Version v<version>)
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Jiuhau/herdwarden/main/scripts/bootstrap.ps1')))
+```
 
 ### Download and verification
 

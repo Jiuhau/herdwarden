@@ -5,7 +5,7 @@
   const { esc, showToast, apiPost, renderAgentIcon } = host;
   const els = { viewStatus: host.view('status') };
   const state = {
-    status: { agents: [], pending: false, statusText: '正在读取状态…', expanded: new Set(), selectedKey: null }
+    status: { agents: [], providerStatus: [], pending: false, statusText: '正在读取状态…', expanded: new Set(), selectedKey: null }
   };
 
   // 额度页拖动排序的状态（下面的长按拖动用；重画时要看它）
@@ -64,6 +64,42 @@
     if (auth === '未登录') return 'out';
     return 'warn';
   }
+  function safeHttpsUrl(url) {
+    return typeof url === 'string' && /^https:\/\//i.test(url) ? url : '';
+  }
+
+  function statusLevelClass(level) {
+    if (level === 'ok') return 'ok';
+    if (level === 'degraded') return 'degraded';
+    if (level === 'outage') return 'outage';
+    return 'unknown';
+  }
+
+  function statusTitle(item) {
+    const parts = [item.label + '：' + item.text];
+    if (item.description) parts.push(item.description);
+    if (typeof item.checkedAt === 'number' && host.formatClock) parts.push('检查于 ' + host.formatClock(item.checkedAt));
+    return parts.join(' · ');
+  }
+
+  function renderProviderStatusBar() {
+    const list = state.status.providerStatus || [];
+    if (!list.length) return '';
+    const chips = list.map(function (item) {
+      const cls = statusLevelClass(item.level);
+      const title = statusTitle(item);
+      const inner = '<span class="provider-dot ' + cls + '" aria-hidden="true"></span>' +
+        '<span class="provider-name">' + esc(item.label) + '</span>' +
+        '<span class="provider-text">' + esc(item.text) + '</span>';
+      const url = safeHttpsUrl(item.pageUrl);
+      return url
+        ? '<a class="provider-chip ' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(title) + '">' + inner + '</a>'
+        : '<span class="provider-chip ' + cls + '" title="' + esc(title) + '">' + inner + '</span>';
+    }).join('');
+    return '<div class="provider-status-bar" aria-label="官方服务状态">' +
+      '<span class="provider-bar-label">官方状态</span>' + chips + '</div>';
+  }
+
   function renderQuotaBlock(quota) {
     if (!quota) return '<div class="quota-msg">暂不可获取</div>';
     if (quota.kind === 'verify') {
@@ -79,6 +115,10 @@
       const hasBar = typeof c.percentValue === 'number';
       const fillCls = c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : '';
       const pct = hasBar ? Math.max(0, Math.min(100, c.percentValue)) : 0;
+      const forecastTone = c.forecastTone === 'danger' ? 'danger' : c.forecastTone === 'warn' ? 'warn' : 'ok';
+      const forecastHtml = c.forecastText
+        ? '<div class="quota-forecast ' + forecastTone + '" title="' + esc(c.forecastTitle || c.forecastText) + '">' + esc(c.forecastText) + '</div>'
+        : '';
       return '<div class="quota-cycle-row">' +
         '<span class="quota-label">' + esc(c.label) + '</span>' +
         '<span class="quota-pct' + (hasBar ? '' : ' muted') + '">' + esc(c.percentText) + '</span>' +
@@ -86,7 +126,7 @@
           (hasBar && pct > 0 ? '<div class="quota-fill ' + fillCls + '" style="width:' + pct + '%"></div>' : '') +
         '</div>' +
         '<span class="quota-reset" title="' + esc(c.resetText) + '">' + esc(c.resetText) + '</span>' +
-      '</div>';
+      '</div>' + forecastHtml;
     }).join('');
     return '<div class="quota-cycles">' + rows + '</div>';
   }
@@ -113,6 +153,9 @@
       ].filter(Boolean).join(' ');
 
       const labelHtml = agent.label ? '<span class="agent-account" title="' + esc(agent.label) + '">' + esc(agent.label) + '</span>' : '';
+      const serviceDotHtml = agent.providerStatus
+        ? '<span class="provider-dot ' + statusLevelClass(agent.providerStatus.level) + '" title="' + esc(statusTitle(agent.providerStatus)) + '"></span>'
+        : '';
       const subHtml = agent.hasShared
         ? '<div class="agent-sub"><span>Gemini</span><span class="agent-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span></div>'
         : agent.subLabel
@@ -128,7 +171,7 @@
           '<div class="agent-identity">' +
             renderAgentIcon(agent) +
             '<div class="agent-name-wrap">' +
-              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + labelHtml + '</div>' +
+              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + labelHtml + serviceDotHtml + '</div>' +
               subHtml +
             '</div>' +
           '</div>' +
@@ -154,6 +197,7 @@
     const scroller = host.scroller();
     const scrollTop = scroller.scrollTop;
     els.viewStatus.innerHTML =
+      renderProviderStatusBar() +
       '<div class="status-table-head' + narrow + '">' +
         '<span>Agent</span><span>登录</span><span>剩余额度</span>' + (billing ? '<span>订阅</span><span>到期时间</span>' : '') +
       '</div>' +
@@ -333,6 +377,7 @@
     },
     onState: function (payload) {
       state.status.agents = Array.isArray(payload.agents) ? payload.agents : [];
+      state.status.providerStatus = Array.isArray(payload.providerStatus) ? payload.providerStatus : [];
       state.status.pending = Boolean(payload.pending);
       state.status.statusText = payload.statusText || '';
       if (state.status.selectedKey && !state.status.agents.some(function (a) { return a.key === state.status.selectedKey; })) {

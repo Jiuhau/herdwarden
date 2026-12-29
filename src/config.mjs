@@ -20,6 +20,8 @@ function defaults(home) {
     // staleMinutes：读成功的读数多久算旧，旧了按额度未知挑号。要比采集间隔长
     // weeklyPerHour：干重活时周额度一小时大约用掉百分之几，用来判断重置前用不用得完
     quotaRefresh: { lightMinutes: 5, heavyMinutes: 10, loginMinutes: 60, staleMinutes: 30, weeklyPerHour: 2 },
+    // 官方公开状态页轮询：可在 config.json 里关掉或按客户端覆盖 URL
+    providerStatus: { enabled: true, ttlSeconds: 300, timeoutMs: 4000, sources: {} },
     // file：账号名单。reader：可选，导出 loadRegistry(file) 的现成读取脚本，不写就用自带的
     registry: { file: path.join(home, 'accounts.json'), reader: null },
     // 启动前检查，按账号名单里的线路名登记。direct 之外的线路没登记就不查额度
@@ -122,6 +124,18 @@ const scheduler = shape({
 const sections = {
   paths: shape({ quota: file }),
   quotaRefresh: shape({ lightMinutes: count, heavyMinutes: count, loginMinutes: count, staleMinutes: count, weeklyPerHour: positive }),
+  providerStatus: shape({
+    enabled: (v, at) => (typeof v === 'boolean' ? v : fail(at, '要写 true 或 false')),
+    ttlSeconds: count,
+    timeoutMs: count,
+    sources: map((v, at, warnings) => (v === false ? false : shape({
+      url: text,
+      pageUrl: text,
+      format: (f, where) => (['statuspage', 'gcp-incidents'].includes(f) ? f : fail(where, '要写 statuspage 或 gcp-incidents')),
+      label: text,
+      servicePattern: regex,
+    })(v, at, warnings))),
+  }),
   registry: shape({ file, reader: nullable(file) }),
   // A typo here can make a required route check disappear.
   lines: map((v, at) => line(v, at, (where, unknown) => fail(where, `有不认识的项：${unknown}`))),
@@ -162,7 +176,7 @@ export function resolveConfig(data, home) {
   if (data !== undefined) {
     given = shape(sections)(data, 'config', (at, unknown) => warnings.push(`${at} 已忽略不认识的项：${unknown}`));
     for (const [name, value] of Object.entries(given)) {
-      out[name] = ['paths', 'quotaRefresh', 'registry', 'prompts', 'scheduler'].includes(name) ? { ...out[name], ...value } : value;
+      out[name] = ['paths', 'quotaRefresh', 'providerStatus', 'registry', 'prompts', 'scheduler'].includes(name) ? { ...out[name], ...value } : value;
     }
   }
   const reminders = out.scheduler.contextReminders;

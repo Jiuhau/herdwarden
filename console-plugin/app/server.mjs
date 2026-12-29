@@ -60,7 +60,7 @@ export class Server {
     const windows = (options) => readWindowMap(settings, options);
     this.focus = focus;
     this.windows = windows;
-    this.quota = new Quota(settings, { collector: parts.collector, onChange: () => { this.quotaRev++; }, idle: () => this.idle() });
+    this.quota = new Quota(settings, { collector: parts.collector, providerStatus: parts.providerStatus, onChange: () => { this.quotaRev++; }, idle: () => this.idle() });
     this.tasks = new Tasks(settings, { onChange: (event) => this.tasksChanged(event), windows: () => windows({ live: true }), focus,
       herdr: parts.herdr, start: parts.startScheduler });
     this.dispatch = new Dispatch(settings, this.tasks);
