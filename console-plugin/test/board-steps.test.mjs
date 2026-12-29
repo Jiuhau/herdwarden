@@ -69,8 +69,8 @@ test('指着哪：框里是并行，别处就近插成一步；横排看左右�
 test('箭头上写这一步实际的条件', () => {
   const when = (...ais) => S.nextWhen({ ais }, 'normal');
   assert.equal(when(ai('a')), '无额度时跳过');
-  assert.equal(when(ai('a', { minWeekly: 20 })), '低于 20% 时跳过');
-  assert.equal(when(ai('a', { max: 2 })), '无额度或达 2 个时跳过');
+  assert.equal(when(ai('a', { minWeekly: 20 })), '周额度低于 20% 时跳过');
+  assert.equal(when(ai('a', { max: 2 })), '无额度或运行满 2 个任务时跳过');
   assert.equal(when(ai('a'), ai('b')), '都无额度时跳过');
   assert.equal(when(ai('a', { minWeekly: 20 }), ai('b')), '均不可用时跳过');
   assert.equal(when(ai('a', { levels: ['hard'] })), '不接普通，跳过');

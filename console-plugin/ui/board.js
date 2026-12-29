@@ -250,7 +250,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     const run = liveOf(id).running.filter(function (t) { return t.account === ai.account; }).length;
     const held = state.held && state.held.from === id && state.held.account === ai.account;
     const soon = !why && p && p.useFirst;
-    const facts = [soon ? '<span class="good">快重置，优先使用</span>' : '', run ? '<span class="warn">在跑 ' + run + '</span>' : '', esc(S.limits(ai))].filter(Boolean).join(' · ');
+    const facts = [soon ? '<span class="good">快重置，优先使用</span>' : '', run ? '<span class="warn">运行中 ' + run + '</span>' : '', esc(S.limits(ai))].filter(Boolean).join(' · ');
     return '<button type="button" class="flow-node' + (picked ? ' picked' : why ? ' skipped' : '') + (held ? ' dragging' : '') + '" style="--c:' + colorOf(ai.account) + '" data-node="' + esc(ai.account) + '" data-k="node-' + esc(ai.account) + '"' +
       (editable() ? ' data-drag="' + esc(ai.account) + '" data-from="' + esc(id) + '"' : ' disabled') + ' aria-expanded="' + (state.panel === ai.account) + '" title="' + esc(p ? resetText(p) : '') + '">' +
       '<span class="n-top"><b>' + esc(name) + '</b>' + (picked ? '<span class="n-now">现在给它</span>' : '') + '</span>' + quota(p, why) +
@@ -264,7 +264,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     const start = '<div class="flow-end lit">' + esc(labelOf(id)) + '任务进入</div>';
     if (!n) {
       return '<div class="flow empty">' + start + arrow(0, false) + '<div class="flow-empty' + (v.emptied ? ' bad' : '') + '">' +
-        (v.emptied ? '不派发任何账号，任务将被退回' : '无可用自动派活账号') + '<small>' + (editable() ? '拖入账号，或在「可用的 AI」中点击添加' : '') + '</small></div></div>';
+        (v.emptied ? '此类任务将被退回，用户当次点名除外' : '无可用自动派活账号') + '<small>' + (editable() ? '拖入账号，或在「可用的 AI」中点击添加' : '') + '</small></div></div>';
     }
     return '<div class="flow">' + start + v.steps.map(function (s, i) {
       const many = s.ais.length > 1;
@@ -288,9 +288,9 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
         return '<button type="button" class="level-toggle' + (on ? ' active' : '') + '" data-takes="' + l[0] + '" data-k="takes-' + l[0] + '" aria-pressed="' + on + '"><span class="level-check" aria-hidden="true"></span><span>' + l[1] + '</span></button>';
       }).join('') + '</span></div>' +
       '<label class="p-row"><span>同时最多</span><select class="board-select" data-max data-k="max">' + tops.map(function (n) { return '<option value="' + n + '"' + (n === (ai.max || 0) ? ' selected' : '') + '>' + (n ? n + ' 个' : '不限') + '</option>'; }).join('') + '</select></label>' +
-      '<div class="p-acts">' + button('fore', '往前', many ? '这一步一起往前' : '') + button('back', '往后', many ? '这一步一起往后' : '') + button('join', '并入上一步') + button('split', '单独一步') + button('out', '删除') + '</div></div>';
+      '<div class="p-acts">' + button('fore', '往前', many ? '这一步一起往前' : '') + button('back', '往后', many ? '这一步一起往后' : '') + button('join', '与上一步并行') + button('split', '单独一步') + button('out', '删除') + '</div></div>';
   }
-  function minText(n) { return Number(n) ? '剩余 ≥' + n + '%' : '不限'; }
+  function minText(n) { return Number(n) ? '剩余 ≥' + n + '%' : '无最低周额度要求'; }
 
   function pool(id) {
     const steps = view(id).steps, can = editable();
@@ -310,8 +310,8 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     const now = tab();
     return '<div class="board-tabs"><div class="tab-list" role="tablist" aria-label="哪类活">' + lanes().map(function (l) {
       const on = l.id === now, v = view(l.id), way = route(l.id), live = liveOf(l.id);
-      const who = v.emptied ? '<span class="bad">谁都不派</span>' : !way.known ? '' : way.picked ? '给 ' + esc(nameOf(way.picked)) : '<span class="warn">无人可用，排队</span>';
-      const busy = [live.running.length ? '在跑 ' + live.running.length : '', live.queued.length ? '排队 ' + live.queued.length : ''].filter(Boolean).join(' · ');
+      const who = v.emptied ? '<span class="bad">不自动派活</span>' : !way.known ? '' : way.picked ? '给 ' + esc(nameOf(way.picked)) : '<span class="warn">无人可用，排队</span>';
+      const busy = [live.running.length ? '运行中 ' + live.running.length : '', live.queued.length ? '排队 ' + live.queued.length : ''].filter(Boolean).join(' · ');
       return '<button type="button" role="tab" class="board-tab' + (on ? ' active' : '') + '" data-tab="' + esc(l.id) + '" data-k="tab-' + esc(l.id) + '" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '" title="' + esc(l.note) + '"><b>' + esc(l.name) + '</b><small>' + ([who, busy].filter(Boolean).join(' · ') || '&nbsp;') + '</small></button>';
     }).join('') + '</div><button type="button" class="tab-new" data-lane-new data-k="new" title="新建类别" aria-label="新建类别">＋</button></div>';
   }
@@ -328,14 +328,14 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     if (!run && !wait) return '<div class="board-row muted">暂无运行中任务</div>';
     const rows = now.running.map(function (t) { return '<li>' + esc(t.name) + '<span class="muted">' + esc(nameOf(t.account)) + '</span></li>'; })
       .concat(now.queued.map(function (t) { return '<li>' + esc(t.name) + '<span class="warn">' + esc(t.waitingFor || t.statusText || '排队') + '</span></li>'; }));
-    return '<details class="board-row" data-live' + (state.openLive ? ' open' : '') + '><summary data-k="live">' + [run ? '在跑 ' + run + ' 个' : '', wait ? '排队 ' + wait + ' 个' : ''].filter(Boolean).join('，') + '</summary><ul>' + rows.join('') + '</ul></details>';
+    return '<details class="board-row" data-live' + (state.openLive ? ' open' : '') + '><summary data-k="live">' + [run ? '运行中 ' + run + ' 个' : '', wait ? '排队 ' + wait + ' 个' : ''].filter(Boolean).join('，') + '</summary><ul>' + rows.join('') + '</ul></details>';
   }
 
   function relay() {
     const r = relayNow(), off = editable() ? '' : ' disabled';
-    return '<div class="board-row board-relay"><label><input type="checkbox" data-relay="on" data-k="relay-on"' + (r.on ? ' checked' : '') + off + '>额度将尽时自动交接下一账号</label>' +
-      '<label>剩 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>% 开始交接</label>' +
-      '<label><input type="number" min="0" max="600" step="5" value="' + r.waitMinutes + '" data-relay="waitMinutes" data-k="relay-wait"' + off + '> 分钟内重置则等待</label></div>';
+    return '<div class="board-row board-relay"><label><input type="checkbox" data-relay="on" data-k="relay-on"' + (r.on ? ' checked' : '') + off + '>额度用尽时自动交接（须开启自动换号）。先同家，再按看板换家。点名账号不换。仅指定 AI 或型号时限同家同型号。</label>' +
+      '<label>设置值 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>%，当前调度按不足 1% 交接</label>' +
+      '<label><input type="number" min="0" max="600" step="5" value="' + r.waitMinutes + '" data-relay="waitMinutes" data-k="relay-wait"' + off + '> 分钟内重置则等原账号</label></div>';
   }
 
   function top() {
@@ -361,7 +361,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     if (!state.data || !state.doc) return '<section class="dispatch-section"><h2>派活看板</h2><p class="dispatch-note">正在读取…</p></section>';
     const id = tab(), warn = function (text) { return '<div class="alert-box visible warn" role="status"><span>' + text + '</span></div>'; };
     return '<section class="dispatch-section board">' + top() + ((state.data.problems || []).length ? warn(esc(state.data.problems.join('；'))) : '') +
-      (state.data.error ? warn('调度暂不可用：' + esc(state.data.error) + '。顺序修改仍可保存。') : '') + tabs() +
+      (state.data.error ? warn('无法读取调度数据：' + esc(state.data.error) + '。顺序修改仍可保存。') : '') + tabs() +
       '<div class="board-stage"><div class="board-main"><div class="board-flow' + (editable() ? '' : ' readonly') + '" role="tabpanel" aria-label="' + esc(labelOf(id)) + '">' + head(id) + flow(id) + '</div>' + live(id) + relay() + '</div>' + pool(id) + panel(id) + '</div></section>';
   }
 
@@ -444,7 +444,7 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
     if (t.matches('[data-min]')) { state.sliding = false; return setAi(state.panel, 'minWeekly', Number(t.value), minText(t.value)); }
     if (t.matches('[data-max]')) return setAi(state.panel, 'max', Number(t.value), Number(t.value) ? '同时最多 ' + t.value + ' 个' : '不限个数');
     const key = t.getAttribute('data-relay');
-    if (key === 'on') return setRelay('on', t.checked, t.checked ? '已开启自动交接' : '已关闭自动交接');
+    if (key === 'on') return setRelay('on', t.checked, t.checked ? '已开启自动交接' : '已关闭看板交接，同家自动换号仍可生效');
     if (key) return setRelay(key, Math.max(0, Math.min(key === 'startBelow' ? 100 : 600, Math.round(Number(t.value) || 0))), '已改');
   }
   function onInput(e) {

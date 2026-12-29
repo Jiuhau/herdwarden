@@ -692,16 +692,16 @@ test('stray groups and detail drawer show "知道了" ack buttons under the righ
   // 全部已结束且有 review：文案为「知道了」，说明含新提示
   fill(c, [task('gone', 'done', { name: '已完待看', unread: 1, status: endedFresh() })]);
   let html = tree(c);
-  assert.match(html, /未完成的任务可移交其他窗口；已结束的可直接收掉。/);
+  assert.match(html, /可移交任务。整组签收会将该窗口所有已结束任务的提醒标为已读。/);
   assert.match(html, /data-ack-from="gone"[^>]*>知道了<\/button>/);
 
-  // 混合组（有 running 又有已结束未读）：文案为「收掉已结束」
+  // 混合组（有 running 又有已结束未读）：文案为「签收已结束任务」
   fill(c, [
     task('gone', 'running', { name: '还在跑' }),
     task('gone', 'done', { name: '已完待看', unread: 1, status: endedFresh() }),
   ]);
   html = tree(c);
-  assert.match(html, /data-ack-from="gone"[^>]*>收掉已结束<\/button>/);
+  assert.match(html, /data-ack-from="gone"[^>]*>签收已结束任务<\/button>/);
 
   // 全在跑：不显示 ack 按钮
   fill(c, [task('gone', 'running', { name: '还在跑' })]);
@@ -751,11 +751,11 @@ test('stray groups and detail drawer show "知道了" ack buttons under the righ
   fireClick({ 'data-act': 'ack' });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(JSON.parse(JSON.stringify(posts[0])), ['/api/tasks/ack', { task: closedReview.id }]);
-  assert.match(toasts[0], /已收掉/);
+  assert.match(toasts[0], /已签收/);
 
   // 点击整组「知道了」按钮调用 /api/tasks/ack { from }
   fireClick({ 'data-ack-from': 'gone' });
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(JSON.parse(JSON.stringify(posts[1])), ['/api/tasks/ack', { from: 'gone' }]);
-  assert.match(toasts[1], /已收掉 1 条提醒/);
+  assert.match(toasts[1], /已签收 1 条提醒/);
 });

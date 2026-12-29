@@ -80,7 +80,7 @@ export class Opener {
 
   async open(payload) {
     const text = payload.text;
-    if (typeof text !== 'string' || !text.trim() || Array.from(text).length > 4000) throw new UserError('请输入需求描述');
+    if (typeof text !== 'string' || !text.trim() || Array.from(text).length > 4000) throw new UserError('请输入需求描述，最多 4000 字');
     const accounts = new Map(loadRegistry(this.settings.registry).accounts.map((a) => [a.id, a]));
     const pick = (value) => (typeof value === 'string' ? accounts.get(value) : undefined);
     const account = pick(payload.account), target = pick(payload.schedule);
@@ -101,7 +101,7 @@ export class Opener {
     try {
       done = await this.run({ account: account.id, name, text: request, cwd: this.settings.workDir });
     } catch {
-      throw new UserError('等待 Herdr 超时，请先确认窗口是否已打开再重试');
+      throw new UserError('未确认 Herdr 开窗结果。请先确认窗口是否已打开再重试');
     } finally { this.busy = false; }
     const pane = done.paneId;
     if (done.error) {

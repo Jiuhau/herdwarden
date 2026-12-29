@@ -423,13 +423,13 @@
       setPill({ text: '数据已过期 · ' + (hasAt ? formatClock(at) + '（' + formatAge(ageMs) + '）' : '时间戳缺失'), tone: 'stale' });
       showMapAlert(
         state.map.loadError
-          ? ('刷新失败，当前为过期快照（' + formatFullTime(at) + '）。')
+          ? ('刷新失败，显示过期数据（' + formatFullTime(at) + '）。')
           : ('已超过 2 分钟未更新（' + formatFullTime(at) + '），数据可能已过期。'),
         !state.map.loadError
       );
     } else if (state.map.loadError) {
       setPill({ text: '更新于 ' + formatClock(at) + ' · 重试中', tone: 'loading' });
-      showMapAlert('无法连接 Herdr，显示 ' + formatClock(at) + ' 的缓存。', true);
+      showMapAlert('刷新失败，显示 ' + formatClock(at) + ' 的缓存。', true);
     } else {
       setPill({ text: '更新于 ' + formatClock(at) + ' · ' + formatAge(ageMs), tone: 'live' });
       hideMapAlert();

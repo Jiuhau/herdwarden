@@ -235,7 +235,7 @@ export class Dispatch {
         done = await run(process.execPath, [sharedFile(this.settings.agents, this.settings.manager, 'bin/agents-registry.mjs'), ...args, '--json'],
           { timeout: 30_000, input, env: { ...process.env, PYTHONUTF8: '1' } });
       } catch (error) {
-        if (error.code === 'TIMEOUT') throw new UserError('命令执行超时');
+        if (error.code === 'TIMEOUT') throw new UserError('命令超时，未确认修改结果。请刷新核对');
         throw error;
       }
       let value;
@@ -258,7 +258,7 @@ export class Dispatch {
     const account = this.account(id).id;
     const last = this.accounts().find((a) => a.id === account)?.lastSchedule;
     if (!isObject(last) || !last.rules || (Array.isArray(last.rules) && !last.rules.length)) {
-      throw new UserError('无历史自定义时段，请重新通过 AI 设定');
+      throw new UserError('没有上次的自定义时段，请让 AI 重新设定');
     }
     await this.registryCommand(['set-schedule', account, '--data', JSON.stringify({ rules: last.rules, otherwise: last.otherwise ?? null })]);
   }
