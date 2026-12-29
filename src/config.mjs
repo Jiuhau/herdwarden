@@ -20,8 +20,8 @@ function defaults(home) {
     // staleMinutes：读成功的读数多久算旧，旧了按额度未知挑号。要比采集间隔长
     // weeklyPerHour：干重活时周额度一小时大约用掉百分之几，用来判断重置前用不用得完
     quotaRefresh: { lightMinutes: 5, heavyMinutes: 10, loginMinutes: 60, staleMinutes: 30, weeklyPerHour: 2 },
-    // 官方公开状态页轮询：可在 config.json 里关掉或按客户端覆盖 URL
-    providerStatus: { enabled: true, ttlSeconds: 300, timeoutMs: 4000, sources: {} },
+    // 官方公开状态页轮询：可在 config.json 里关掉、配代理或按客户端覆盖 URL
+    providerStatus: { enabled: true, ttlSeconds: 300, timeoutMs: 10_000, proxy: null, sources: {} },
     // file：账号名单。reader：可选，导出 loadRegistry(file) 的现成读取脚本，不写就用自带的
     registry: { file: path.join(home, 'accounts.json'), reader: null },
     // 启动前检查，按账号名单里的线路名登记。direct 之外的线路没登记就不查额度
@@ -72,6 +72,15 @@ const positive = (v, at) => (Number.isFinite(v) && v > 0 ? v : fail(at, '要写�
 const command = (v, at) => expand(text(v, at));
 const texts = (v, at) => (Array.isArray(v) ? v.map((x, i) => text(x, `${at}[${i}]`)) : fail(at, '要写文字数组'));
 const port = (v, at) => (Number.isInteger(v) && v > 0 && v < 65536 ? v : fail(at, '要写 1 到 65535 的端口号'));
+const optionalProxy = (v, at) => {
+  if (v === null || v === '') return null;
+  const raw = text(v, at);
+  try {
+    const parsed = new URL(raw);
+    if (['http:', 'https:'].includes(parsed.protocol) && parsed.hostname) return parsed.href;
+  } catch { /* fall through */ }
+  return fail(at, '要写 http:// 或 https:// 开头的代理地址，留空或 null 表示直连');
+};
 const regex = (v, at) => { try { new RegExp(text(v, at), 'i'); return v; } catch { return fail(at, '要写合法的正则'); } };
 const nullable = (check) => (v, at, warnings) => (v === null ? null : check(v, at, warnings));
 const map = (check) => (v, at, warnings) => (isObject(v)
@@ -128,6 +137,7 @@ const sections = {
     enabled: (v, at) => (typeof v === 'boolean' ? v : fail(at, '要写 true 或 false')),
     ttlSeconds: count,
     timeoutMs: count,
+    proxy: optionalProxy,
     sources: map((v, at, warnings) => (v === false ? false : shape({
       url: text,
       pageUrl: text,

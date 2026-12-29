@@ -74,10 +74,26 @@
     select: selectTask, paint: host.paint, paintList: host.paintList, notice: host.notice, todo: host.todo
   });
 
+  function windowNote(item) {
+    const kind = windowKind(item);
+    return kind === 'orphan' ? '所属窗口已关闭：' + (item.lastParentName || item.lastParent || '未知') : kind === 'unknown' ? '来源未知' : '';
+  }
+
+  function windowMeta(item, opts) {
+    return {
+      account: knownAccountCommand(item.account) || item.client || '未知',
+      model: item.model,
+      effort: item.effort,
+      workspace: opts && opts.grouped ? '' : item.workspace,
+      note: windowNote(item)
+    };
+  }
+
   const detail = window.createWindowDetail({
     esc: esc, formatClock: formatClock, paint: work.paint, badge: renderStatusBadge, asksYou: asksYou,
     jobs: function (item) { return work.jobs(item.session); }, kids: function (item) { return state.map.childrenByMain.get(item.id) || []; },
-    about: function (item) { return [roleLabel(windowKind(item)), knownAccountCommand(item.account) || item.client || '未知', item.model, item.effort, item.workspace].filter(Boolean).join(' · '); },
+    meta: function (item) { return windowMeta(item); },
+    about: function (item) { return [knownAccountCommand(item.account) || item.client || '未知', item.model, item.effort, item.workspace, windowNote(item)].filter(Boolean).join(' · '); },
     windowCollab: windowCollabFor, projectCollab: projectCollabFor, resolveWindow: findLiveWindowBySeat
   });
 
@@ -557,7 +573,7 @@
   function renderWindow(item, visibleKids, q, opts) {
     const acct = (opts && opts.accountFilter) || null;
     const dimmed = Boolean(opts && opts.dimmed);
-    const kind = windowKind(item);
+    const grouped = Boolean(opts && opts.grouped);
     const allKids = state.map.childrenByMain.get(item.id) || [];
     const allTasks = work.tasksOf(item.session);
     const kids = acct ? allKids.filter(function (k) { return matchesAccount(k.account, acct); }) : allKids;
@@ -570,18 +586,17 @@
       tasks.filter(function (t) { return work.bucket(t) === 'review'; }).length;
     const stats = [running ? '<span class="live-sub">' + running + ' 个运行中</span>' : '', waiting ? '<span class="wait-sub">' + waiting + ' 个待处理</span>' : '',
       total - running - waiting > 0 ? (total - running - waiting) + ' 个已结束' : ''].filter(Boolean).join(' · ');
-    const note = kind === 'orphan' ? '所属窗口已关闭：' + (item.lastParentName || item.lastParent || '未知') : kind === 'unknown' ? '来源未知' : '';
-    const who = knownAccountCommand(item.account) || item.client || '未知';
-    const meta = [esc(roleLabel(kind)), highlightText(who, q), item.model ? highlightText(item.model, q) : '', item.effort ? highlightText(item.effort, q) : '', highlightText(item.workspace, q), note ? esc(note) : ''].filter(Boolean).join(' · ');
-    const metaTitle = [roleLabel(kind), who, item.model, item.effort, item.workspace, note].filter(Boolean).join(' · ');
+    const chips = window.renderMetaChips(windowMeta(item, { grouped: grouped }), { esc: esc, query: q, highlightText: highlightText });
+    const foldBtn = total
+      ? '<button type="button" class="fold-btn" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" data-key="fold-' + esc(item.id) + '" title="' + (open ? '收起' : '展开子任务') + '">' +
+          '<span>' + stats + '</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>'
+      : '';
     return '<article class="cluster' + (open ? '' : ' collapsed') + '">' +
       '<div class="main-node' + chosen(item) + (dimmed ? ' context-dim' : '') + '" data-window="' + esc(item.id) + '" data-key="win-' + esc(item.id) + '" tabindex="0">' +
         '<div class="node-head"><div class="node-name">' + highlightText(item.name, q) + '</div>' + goButton(item) + '</div>' +
-        '<div class="node-foot">' + renderStatusBadge(asksYou(item) ? '等你回话' : item.status) +
-          '<span class="node-meta" title="' + esc(metaTitle) + '">' + meta + '</span>' + renderReport(item) +
-        (total ? '<button type="button" class="fold-btn" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" data-key="fold-' + esc(item.id) + '" title="' + (open ? '收起' : '展开子任务') + '">' +
-          '<span>' + stats + '</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>' : '') +
-      '</div></div>' +
+        '<div class="node-foot">' +
+          renderStatusBadge(asksYou(item) ? '等你回话' : item.status) + chips + renderReport(item) + foldBtn +
+        '</div></div>' +
       (total && open ? '<div class="children-branch"><ul class="tree-list">' + (visibleKids.map(function (kid) { return renderChild(kid, q); }).join('') + work.rows(tasks, q, item.session, acct) ||
         '<li class="tree-item"><div class="child-node none">无匹配的子任务</div></li>') + '</ul></div>' : '') +
     '</article>';
@@ -589,12 +604,16 @@
 
   function renderChild(kid, q) {
     const who = knownAccountCommand(kid.account) || kid.client || '未知';
-    const meta = ['子窗', highlightText(who, q), kid.model ? highlightText(kid.model, q) : '', kid.effort ? highlightText(kid.effort, q) : ''].filter(Boolean).join(' · ');
-    const metaTitle = ['子窗', who, kid.model, kid.effort].filter(Boolean).join(' · ');
+    const chips = window.renderMetaChips({
+      role: '子窗',
+      account: who,
+      model: kid.model,
+      effort: kid.effort
+    }, { esc: esc, query: q, highlightText: highlightText });
     return '<li class="tree-item">' +
       '<div class="child-node' + chosen(kid) + '" data-window="' + esc(kid.id) + '" data-key="win-' + esc(kid.id) + '" tabindex="0">' +
         '<div class="node-head"><div class="node-name">' + highlightText(kid.name, q) + '</div>' + goButton(kid) + '</div>' +
-        '<div class="node-foot">' + renderStatusBadge(kid.status) + '<span class="node-meta" title="' + esc(metaTitle) + '">' + meta + '</span>' + renderReport(kid) + '</div>' +
+        '<div class="node-foot">' + renderStatusBadge(kid.status) + chips + renderReport(kid) + '</div>' +
       '</div></li>';
   }
 
@@ -665,13 +684,13 @@
       if (placed) return a.item.order - b.item.order;
       return a.item.workspace.localeCompare(b.item.workspace, 'zh-CN') || a.item.name.localeCompare(b.item.name, 'zh-CN');
     });
-    const renderCard = function (card) {
+    const renderCard = function (card, grouped) {
       const x = card.item;
       const own = card.selfOk && vis.directMatches.has(x.id);
       const kids = (state.map.childrenByMain.get(x.id) || []).filter(function (k) {
         return matchesAccount(k.account, acct) && (!q || own || vis.directMatches.has(k.id));
       });
-      return renderWindow(x, kids, q, { accountFilter: acct, dimmed: Boolean(acct && !card.selfOk) });
+      return renderWindow(x, kids, q, { accountFilter: acct, dimmed: Boolean(acct && !card.selfOk), grouped: Boolean(grouped) });
     };
     const groups = [];
     const byWs = new Map();
@@ -686,7 +705,9 @@
       }
     }
     const html = groups.map(function (g) {
-      return g.ws && g.cards.length >= 2 ? renderProjectGroup(g.ws, g.cards, q, renderCard) : renderCard(g.cards[0]);
+      return g.ws && g.cards.length >= 2
+        ? renderProjectGroup(g.ws, g.cards, q, function (card) { return renderCard(card, true); })
+        : renderCard(g.cards[0], false);
     }).join('');
     const strays = role === 'all' && settled() ? work.strays(sessions(), windowsLive(), q, acct) : '';
     if (html || strays) return (html ? '<div class="cluster-list">' + html + '</div>' : '') + strays + work.limitNote();

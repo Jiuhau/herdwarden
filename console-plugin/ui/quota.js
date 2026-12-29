@@ -75,29 +75,37 @@
     return 'unknown';
   }
 
+  function isProviderIncident(item) {
+    return Boolean(item && (item.level === 'degraded' || item.level === 'outage'));
+  }
+
+  function providerIncidentText(item) {
+    return item.level === 'outage' ? '官方服务中断' : '官方服务部分故障';
+  }
+
   function statusTitle(item) {
-    const parts = [item.label + '：' + item.text];
+    const text = isProviderIncident(item) ? providerIncidentText(item) : item.text;
+    const parts = [item.label + '：' + text];
     if (item.description) parts.push(item.description);
     if (typeof item.checkedAt === 'number' && host.formatClock) parts.push('检查于 ' + host.formatClock(item.checkedAt));
     return parts.join(' · ');
   }
 
   function renderProviderStatusBar() {
-    const list = state.status.providerStatus || [];
-    if (!list.length) return '';
-    const chips = list.map(function (item) {
+    const incidents = (state.status.providerStatus || []).filter(isProviderIncident);
+    if (!incidents.length) return '';
+    const chips = incidents.map(function (item) {
       const cls = statusLevelClass(item.level);
       const title = statusTitle(item);
       const inner = '<span class="provider-dot ' + cls + '" aria-hidden="true"></span>' +
         '<span class="provider-name">' + esc(item.label) + '</span>' +
-        '<span class="provider-text">' + esc(item.text) + '</span>';
+        '<span class="provider-text">' + esc(providerIncidentText(item)) + '</span>';
       const url = safeHttpsUrl(item.pageUrl);
       return url
         ? '<a class="provider-chip ' + cls + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(title) + '">' + inner + '</a>'
         : '<span class="provider-chip ' + cls + '" title="' + esc(title) + '">' + inner + '</span>';
     }).join('');
-    return '<div class="provider-status-bar" aria-label="官方服务状态">' +
-      '<span class="provider-bar-label">官方状态</span>' + chips + '</div>';
+    return '<div class="provider-status-bar" aria-label="官方服务异常">' + chips + '</div>';
   }
 
   function renderQuotaBlock(quota) {
@@ -116,8 +124,11 @@
       const fillCls = c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : '';
       const pct = hasBar ? Math.max(0, Math.min(100, c.percentValue)) : 0;
       const forecastTone = c.forecastTone === 'danger' ? 'danger' : c.forecastTone === 'warn' ? 'warn' : 'ok';
+      const resetHtml = c.resetText
+        ? '<span class="quota-reset" title="' + esc(c.resetText) + '">' + esc(c.resetText) + '</span>'
+        : '';
       const forecastHtml = c.forecastText
-        ? '<div class="quota-forecast ' + forecastTone + '" title="' + esc(c.forecastTitle || c.forecastText) + '">' + esc(c.forecastText) + '</div>'
+        ? '<span class="quota-forecast ' + forecastTone + '" title="' + esc(c.forecastTitle || c.forecastText) + '">' + esc(c.forecastText) + '</span>'
         : '';
       return '<div class="quota-cycle-row">' +
         '<span class="quota-label">' + esc(c.label) + '</span>' +
@@ -125,8 +136,8 @@
         '<div class="quota-track' + (hasBar ? '' : ' empty') + '">' +
           (hasBar && pct > 0 ? '<div class="quota-fill ' + fillCls + '" style="width:' + pct + '%"></div>' : '') +
         '</div>' +
-        '<span class="quota-reset" title="' + esc(c.resetText) + '">' + esc(c.resetText) + '</span>' +
-      '</div>' + forecastHtml;
+        '<div class="quota-reset-wrap">' + resetHtml + forecastHtml + '</div>' +
+      '</div>';
     }).join('');
     return '<div class="quota-cycles">' + rows + '</div>';
   }
@@ -153,14 +164,17 @@
       ].filter(Boolean).join(' ');
 
       const labelHtml = agent.label ? '<span class="agent-account" title="' + esc(agent.label) + '">' + esc(agent.label) + '</span>' : '';
-      const serviceDotHtml = agent.providerStatus
+      const serviceDotHtml = isProviderIncident(agent.providerStatus)
         ? '<span class="provider-dot ' + statusLevelClass(agent.providerStatus.level) + '" title="' + esc(statusTitle(agent.providerStatus)) + '"></span>'
         : '';
       const subHtml = agent.hasShared
-        ? '<div class="agent-sub"><span>Gemini</span><span class="agent-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span></div>'
+        ? '<span class="agent-sub"><span>Gemini</span><span class="agent-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span></span>'
         : agent.subLabel
-          ? '<div class="agent-sub"><span title="' + esc(agent.subLabel) + '">' + esc(agent.subLabel) + '</span></div>'
+          ? '<span class="agent-sub"><span title="' + esc(agent.subLabel) + '">' + esc(agent.subLabel) + '</span></span>'
           : '';
+      const subRowHtml = (labelHtml || subHtml)
+        ? '<div class="agent-sub-row">' + labelHtml + subHtml + '</div>'
+        : '';
 
       const agyAttrs = agent.hasShared
         ? ' role="button" tabindex="0" aria-expanded="' + isExpanded + '"'
@@ -171,8 +185,8 @@
           '<div class="agent-identity">' +
             renderAgentIcon(agent) +
             '<div class="agent-name-wrap">' +
-              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + labelHtml + serviceDotHtml + '</div>' +
-              subHtml +
+              '<div class="agent-name-row"><span class="agent-name" title="' + esc(agent.name) + '">' + esc(agent.name) + '</span>' + serviceDotHtml + '</div>' +
+              subRowHtml +
             '</div>' +
           '</div>' +
           '<div class="auth-cell">' +

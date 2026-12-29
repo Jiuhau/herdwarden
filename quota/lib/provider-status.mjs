@@ -1,11 +1,15 @@
-// 服务商官方公开状态页轻量轮询。仅使用 Node 内置 fetch，带短超时和本地缓存，失败静默降级为状态未知。
+// 服务商官方公开状态页轻量轮询。仅使用 Node 内置 fetch / http(s) 代理能力，带超时和本地缓存，失败静默降级为状态未知。
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { agentOf, labelOf } from '../../src/agents/index.mjs';
 
 export const DEFAULT_TTL_MS = 5 * 60_000;
-export const DEFAULT_TIMEOUT_MS = 4000;
+export const DEFAULT_TIMEOUT_MS = 10_000;
 export const FAILURE_RETRY_MS = 60_000;
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
 
 const LEVEL_TEXT = {
   ok: '正常',
@@ -35,6 +39,75 @@ export function safeStatusUrl(url, { allowLoopbackHttp = false } = {}) {
     }
     return null;
   } catch { return null; }
+}
+
+export function safeProxyUrl(proxy) {
+  if (proxy === null || proxy === undefined || proxy === '') return null;
+  if (typeof proxy !== 'string') return false;
+  try {
+    const parsed = new URL(proxy);
+    if (['http:', 'https:'].includes(parsed.protocol) && parsed.hostname) return parsed.href;
+    return false;
+  } catch { return false; }
+}
+
+async function fetchJsonWithProxy(url, { proxy, timeoutMs, redirects = 0 }) {
+  const target = new URL(url);
+  const isHttps = target.protocol === 'https:';
+  const mod = isHttps ? https : http;
+  const agent = new mod.Agent({
+    proxyEnv: { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: '' },
+  });
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const req = mod.get(target, { agent, headers: { accept: 'application/json' } }, (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400 && res.headers.location && redirects < MAX_REDIRECTS) {
+          res.resume();
+          try {
+            const next = safeStatusUrl(new URL(res.headers.location, target).href, { allowLoopbackHttp: true });
+            resolve({ redirect: next });
+          } catch {
+            resolve({ ok: false });
+          }
+          return;
+        }
+        if (status !== 200) {
+          res.resume();
+          resolve({ ok: false });
+          return;
+        }
+        const chunks = [];
+        let bytes = 0;
+        res.on('data', (chunk) => {
+          bytes += chunk.length;
+          if (bytes > MAX_BODY_BYTES) {
+            req.destroy(new Error('response too large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          try {
+            resolve({ ok: true, data: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+          } catch (err) {
+            reject(err);
+          }
+        });
+        res.on('error', reject);
+        res.on('aborted', () => reject(new Error('aborted')));
+      });
+      const timer = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs);
+      req.on('close', () => clearTimeout(timer));
+      req.on('error', reject);
+    });
+    if (result.redirect) {
+      return await fetchJsonWithProxy(result.redirect, { proxy, timeoutMs, redirects: redirects + 1 });
+    }
+    return result;
+  } finally {
+    agent.destroy();
+  }
 }
 
 export function parseStatuspage(data) {
@@ -123,9 +196,11 @@ function writeCacheFile(file, entries) {
 /**
  * 轻量状态监测器。snapshot() 只读内存/缓存绝不阻塞；refresh() 并发短超时拉取，失败静默降级为 unknown。
  */
-export function createProviderStatusMonitor({ config = {}, fetchImpl = fetch, clock = Date.now, cacheFile = null, onChange = () => {} } = {}) {
+export function createProviderStatusMonitor({ config = {}, fetchImpl = null, clock = Date.now, cacheFile = null, onChange = () => {} } = {}) {
   const ttlMs = (Number.isInteger(config?.ttlSeconds) && config.ttlSeconds > 0 ? config.ttlSeconds * 1000 : DEFAULT_TTL_MS);
   const timeoutMs = (Number.isInteger(config?.timeoutMs) && config.timeoutMs > 0 ? config.timeoutMs : DEFAULT_TIMEOUT_MS);
+  const proxy = safeProxyUrl(config?.proxy);
+  const doFetch = fetchImpl ?? fetch;
   const cache = { ...readCacheFile(cacheFile) };
   let inFlight = null;
 
@@ -138,12 +213,20 @@ export function createProviderStatusMonitor({ config = {}, fetchImpl = fetch, cl
   const fetchOne = async (source) => {
     const checkedAt = clock();
     try {
-      const response = await fetchImpl(source.url, {
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (!response?.ok) return unknownEntry(source, checkedAt);
-      const data = await response.json();
+      let data;
+      if (proxy === false) return unknownEntry(source, checkedAt);
+      if (proxy && !fetchImpl) {
+        const res = await fetchJsonWithProxy(source.url, { proxy, timeoutMs });
+        if (!res.ok) return unknownEntry(source, checkedAt);
+        data = res.data;
+      } else {
+        const response = await doFetch(source.url, {
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response?.ok) return unknownEntry(source, checkedAt);
+        data = await response.json();
+      }
       const parsed = parseProviderPayload(source.format, data, source);
       return {
         tool: source.tool,

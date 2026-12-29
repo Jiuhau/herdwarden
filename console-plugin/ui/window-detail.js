@@ -58,7 +58,39 @@ window.toProse = function (text, esc) {
   return out.join('');
 };
 
-window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou, jobs, kids, about, windowCollab, projectCollab, resolveWindow }) {
+// Shorten repetitive provider prefixes for display while callers keep the full name in title.
+window.shortModelName = function (model) {
+  const full = String(model ?? '');
+  return full.replace(/^(?:claude-|anthropic\/|openai\/|google\/)(?=.+)/i, '');
+};
+
+// Shared compact metadata chips for window cards, child windows, background task rows, and detail headers.
+window.renderMetaChips = function (info, opts) {
+  const src = info || {};
+  const escape = (opts && opts.esc) || function (s) {
+    return String(s ?? '').replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  const hl = opts && opts.highlightText;
+  const query = (opts && opts.query) || '';
+  const paint = function (text) { return hl ? hl(text, query) : escape(text); };
+  const chips = [];
+  if (src.role) chips.push('<span class="meta-chip role">' + escape(src.role) + '</span>');
+  if (src.account) chips.push('<span class="meta-chip account" title="' + escape('账号：' + src.account) + '">' + paint(src.account) + '</span>');
+  if (src.model) {
+    const full = String(src.model);
+    const short = window.shortModelName(full);
+    chips.push('<span class="meta-chip model" title="' + escape(full) + '">' + paint(short) + '</span>');
+  }
+  if (src.effort) chips.push('<span class="meta-chip effort" title="' + escape('思考强度：' + src.effort) + '">' + paint(src.effort) + '</span>');
+  if (src.workspace) chips.push('<span class="meta-chip project" title="' + escape('项目：' + src.workspace) + '">' + paint(src.workspace) + '</span>');
+  if (src.note) chips.push('<span class="meta-chip note" title="' + escape(src.note) + '">' + escape(src.note) + '</span>');
+  if (src.time) chips.push('<span class="meta-time">' + escape(src.time) + '</span>');
+  return chips.length ? '<span class="meta-chips">' + chips.join('') + '</span>' : '';
+};
+
+window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou, jobs, kids, about, meta, windowCollab, projectCollab, resolveWindow }) {
   const ENDED_SHOWN = 10;
   const COLLAB_SHOWN = 5;
   const expandedEnded = new Set();
@@ -149,8 +181,18 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
     '</div>';
   }
 
+  function renderAbout(item, opts) {
+    if (meta) {
+      const info = Object.assign({}, meta(item));
+      if (opts && opts.hideWorkspace) info.workspace = '';
+      return window.renderMetaChips(info, { esc: esc });
+    }
+    const text = about ? about(item) : '';
+    return text ? '<span class="node-meta">' + esc(text) + '</span>' : '';
+  }
+
   function html(item) {
-    return '<header class="talk-head"><div><h2>' + esc(item.name) + '</h2>' + badge(asksYou(item) ? '等你回话' : item.status) + '<span class="node-meta">' + esc(about(item)) + '</span></div>' +
+    return '<header class="talk-head"><div><h2>' + esc(item.name) + '</h2><div class="talk-meta-row">' + badge(asksYou(item) ? '等你回话' : item.status) + renderAbout(item) + '</div></div>' +
         '<button type="button" class="btn btn-sm btn-primary" data-focus-pane="' + esc(item.id) + '" data-key="detail-go">跳到窗口</button>' +
         '<button type="button" class="icon-close-btn" data-close-window data-key="detail-close" aria-label="关闭详情">✕</button></header>' +
       '<div class="talk-body" data-scroll="talk-' + esc(item.id) + '">' +
@@ -167,7 +209,7 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
       return '<button type="button" class="job-row collab-win-row" data-window="' + esc(w.id) + '" title="' + esc(w.name) + '">' +
         badge(asksYou(w) ? '等你回话' : w.status) +
         '<span class="job-name">' + esc(w.name) + '</span>' +
-        '<span class="collab-win-meta">' + esc(about(w)) + '</span>' +
+        '<span class="collab-win-meta">' + renderAbout(w, { hideWorkspace: true }) + '</span>' +
       '</button>';
     }).join('');
     return '<header class="talk-head"><div><h2>' + esc(workspace) + '</h2>' +

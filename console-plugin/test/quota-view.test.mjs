@@ -587,7 +587,7 @@ test('Pi 卡片：已登录、未登录、查不到、用完有重置时间、�
 
   // 页面渲染：有副标题 Google AI Ultra，不画进度条，订阅列和到期时间列不被核对插件盖掉
   const rendered = draw([ready], [{}], true).html();
-  assert.match(rendered, /class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/div>/);
+  assert.match(rendered, /class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/span><\/div>/);
   assert.match(rendered, /class="quota-msg">本月额度，官方不提供剩余数<\/div>/);
   assert.doesNotMatch(rendered, /quota-track/);
   assert.deepEqual(cells(rendered)[0].slice(0, 2), ['Google AI Ultra', '登录 7 天一到期']);
@@ -654,8 +654,8 @@ test('卡片上下内边距对称、refresh-badge 脱离文档流且停动画规
   };
   const cardCss = rule('.agent-card');
   assert.match(cardCss, /align-items:\s*center;/);
-  assert.match(cardCss, /min-height:\s*84px;/);
-  assert.match(cardCss, /padding:\s*14px 16px;/);
+  assert.match(cardCss, /min-height:\s*68px;/);
+  assert.match(cardCss, /padding:\s*12px 14px;/);
 
   const authCss = rule('.auth-cell');
   assert.match(authCss, /position:\s*relative;/);
@@ -736,19 +736,19 @@ test('额度卡片标签：有 command 时单账号也显示 command；无 comma
     d1: '一区', d2: '二区',
   });
 
-  // 渲染核对：单账号 Codex / Kimi / Pi 在名称右侧显示 .agent-account 小标签，Pi 的副标题不冲突
+  // 渲染核对：所有卡片统一第一行放 AI 名、第二行放 .agent-account 小标签（Pi 副标题紧跟其后）
   const cards = statusCards(cardsFor(readAccounts(registry).filter((a) => ['x1', 'k1', 'p1'].includes(a.id))), {
     p1: piRow('in'),
   }, { now });
   const html = draw(cards, [{}]).html();
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Codex">Codex<\/span><span class="agent-account" title="demo-x">demo-x<\/span><\/div>/);
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Kimi">Kimi<\/span><span class="agent-account" title="demo-k">demo-k<\/span><\/div>/);
-  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Pi">Pi<\/span><span class="agent-account" title="pi">pi<\/span><\/div><div class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Codex">Codex<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="demo-x">demo-x<\/span><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Kimi">Kimi<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="demo-k">demo-k<\/span><\/div>/);
+  assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Pi">Pi<\/span><\/div><div class="agent-sub-row"><span class="agent-account" title="pi">pi<\/span><span class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/span><\/div>/);
 });
 
 test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数不显示、Pi 保持干净', () => {
   const sameDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 20, exhaustAt: new Date(2026, 11, 23, 16, 40).getTime() }, now);
-  assert.equal(sameDay.text, '按当前速率约 16:40 耗尽');
+  assert.equal(sameDay.text, '预计 16:40 用完');
   assert.equal(sameDay.tone, 'warn');
   assert.match(sameDay.title, /20%\/小时/);
 
@@ -756,10 +756,10 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
   assert.equal(soon.tone, 'danger');
 
   const safe = formatForecast({ state: 'lasts_until_reset', tone: 'ok', ratePerHour: 5 }, now);
-  assert.deepEqual(safe, { text: '预计可撑到重置', tone: 'ok', title: '按当前速率预计可撑到重置（约 5%/小时）' });
+  assert.deepEqual(safe, { text: '预计够用', tone: 'ok', title: '按当前速率预计可撑到重置（约 5%/小时）' });
 
   const nextDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 24, 9, 5).getTime() }, now);
-  assert.equal(nextDay.text, '按当前速率约 12-24 09:05 耗尽');
+  assert.equal(nextDay.text, '预计 12-24 09:05 用完');
 
   const rowWithForecast = {
     quota: {
@@ -774,27 +774,27 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
   };
   const card = statusCards([agent], { a: rowWithForecast }, { now })[0];
   assert.equal(card.quota.cycles[0].forecastTone, 'danger');
-  assert.equal(card.quota.cycles[1].forecastText, '预计可撑到重置');
+  assert.equal(card.quota.cycles[1].forecastText, '预计够用');
 
   // 旧读数（status !== ok）即使带 forecast 也不展示预测
   const staleRow = failed([{ ...window('5 小时', now.getTime() + 4 * 3600_000, 40), forecast: { state: 'will_exhaust', tone: 'danger', ratePerHour: 45, exhaustAt: now.getTime() + 30 * 60_000 } }]);
   assert.equal(quotaView(agent, staleRow, null, now).cycles[0].forecastText, undefined);
 
   const html = draw([card], [{}]).html();
-  assert.match(html, /class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">按当前速率约 12:30 耗尽<\/div>/);
-  assert.match(html, /class="quota-forecast ok" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">预计可撑到重置<\/div>/);
+  assert.match(html, /<div class="quota-reset-wrap"><span class="quota-reset" title="剩 4 小时">剩 4 小时<\/span><span class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">预计 12:30 用完<\/span><\/div>/);
+  assert.match(html, /<div class="quota-reset-wrap"><span class="quota-reset" title="剩 5 天">剩 5 天<\/span><span class="quota-forecast ok" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">预计够用<\/span><\/div>/);
 });
 
-test('官方服务状态灯渲染：绿黄红圆点、官方状态页链接与 XSS 拦截，不阻塞额度刷新', async (t) => {
+test('官方服务状态灯渲染：全部正常或未知时不显示；仅故障时显示提示条、账号圆点与安全链接，不阻塞额度刷新', async (t) => {
   const { settings } = await panel(t);
   let statusCalls = 0;
   let releaseStatus;
+  let entries = [
+    { tool: 'claude', label: 'Anthropic', level: 'ok', text: '正常', description: 'All good', pageUrl: 'https://status.claude.com/', checkedAt: now.getTime() },
+    { tool: 'codex', label: 'OpenAI', level: 'unknown', text: '状态未知', description: '', pageUrl: 'https://status.openai.com/', checkedAt: now.getTime() },
+  ];
   const mockStatus = {
-    snapshot: () => [
-      { tool: 'claude', label: 'Anthropic', level: 'ok', text: '正常', description: 'All good', pageUrl: 'https://status.claude.com/', checkedAt: now.getTime() },
-      { tool: 'codex', label: 'OpenAI', level: 'degraded', text: '部分降级', description: 'Slow <script>', pageUrl: 'https://status.openai.com/', checkedAt: now.getTime() },
-      { tool: 'kimi', label: 'Kimi', level: 'outage', text: '服务中断', description: 'Down', pageUrl: 'javascript:alert(1)', checkedAt: now.getTime() },
-    ],
+    snapshot: () => entries,
     refresh: () => {
       statusCalls++;
       return new Promise((resolve) => { releaseStatus = resolve; });
@@ -805,22 +805,46 @@ test('官方服务状态灯渲染：绿黄红圆点、官方状态页链接与 X
   // 即使状态页请求一直未完成，额度刷新也能立刻完成
   await q.refresh();
   assert.equal(statusCalls, 1);
-  const snap = q.snapshot();
-  assert.equal(snap.providerStatus.length, 3);
   releaseStatus([]);
 
   const windowObj = {};
   const view = { addEventListener() {}, innerHTML: '' };
   runInNewContext(readUi('quota.js'), { window: windowObj });
   const ui = windowObj.HerdrPages.quota(fakeHost({ view: () => view }, { page: 'status' }));
-  ui.onState(snap);
+
+  // 全部正常或未知：整条不显示，账号旁也不显示圆点
+  ui.onState({
+    agents: [
+      { ...login('claude', {}, 'c1'), providerStatus: entries[0] },
+      { ...login('codex', {}, 'x1'), providerStatus: entries[1] },
+    ],
+    providerStatus: entries,
+  });
+  ui.afterState();
+  assert.doesNotMatch(view.innerHTML, /provider-status-bar|provider-dot/);
+
+  // 出现故障时只列出故障那几家，文意一眼看懂，账号旁圆点只给故障那一家
+  entries = [
+    { tool: 'claude', label: 'Anthropic', level: 'ok', text: '正常', description: 'All good', pageUrl: 'https://status.claude.com/', checkedAt: now.getTime() },
+    { tool: 'codex', label: 'OpenAI', level: 'degraded', text: '部分降级', description: 'Slow <script>', pageUrl: 'https://status.openai.com/', checkedAt: now.getTime() },
+    { tool: 'kimi', label: 'Kimi', level: 'outage', text: '服务中断', description: 'Down', pageUrl: 'javascript:alert(1)', checkedAt: now.getTime() },
+  ];
+  ui.onState({
+    agents: [
+      { ...login('claude', {}, 'c1'), providerStatus: entries[0] },
+      { ...login('codex', {}, 'x1'), providerStatus: entries[1] },
+      { ...login('kimi', {}, 'k1'), providerStatus: entries[2] },
+    ],
+    providerStatus: entries,
+  });
   ui.afterState();
   const html = view.innerHTML;
   assert.match(html, /class="provider-status-bar"/);
-  assert.match(html, /class="provider-chip ok" href="https:\/\/status\.claude\.com\/"/);
-  assert.match(html, /class="provider-chip degraded" href="https:\/\/status\.openai\.com\/"/);
-  assert.match(html, /Slow &lt;script&gt;/);
+  assert.doesNotMatch(html, /Anthropic/);
+  assert.match(html, /class="provider-chip degraded" href="https:\/\/status\.openai\.com\/"[^>]*title="OpenAI：官方服务部分故障 · Slow &lt;script&gt;[^"]*">[\s\S]*OpenAI[\s\S]*官方服务部分故障/);
   assert.doesNotMatch(html, /javascript:alert/);
-  assert.match(html, /<span class="provider-chip outage" title="/);
+  assert.match(html, /<span class="provider-chip outage" title="Kimi：官方服务中断 · Down[^"]*">[\s\S]*Kimi[\s\S]*官方服务中断/);
   assert.match(html, /class="provider-dot outage"/);
+  // 只有故障的两家卡片有账号旁圆点，加上状态条里 2 个圆点，总共 4 个
+  assert.equal((html.match(/class="provider-dot /g) || []).length, 4);
 });
