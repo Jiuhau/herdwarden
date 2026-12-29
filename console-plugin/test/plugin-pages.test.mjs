@@ -178,3 +178,13 @@ test('插件启动后在额度读完后才后台预读派活数据、定时任�
   const after = order.filter((x) => ['dispatch', 'cron', 'wakeup', 'board'].includes(x));
   assert.ok(after.includes('dispatch') && after.includes('cron') && after.includes('wakeup') && after.includes('board'));
 });
+
+test('工作台启动后第一次就读实时窗口，读到以后人不在这一页才改读缓存', async () => {
+  const { sent, timers } = plugin({ 'window-map': { ok: true, source: 'live', payload: { at: Date.now(), accounts: [], items: [] }, collab: { tells: [], pending: [] } } });
+  await settle();
+  const maps = () => sent.map(([path]) => path).filter((path) => path.startsWith('window-map'));
+  assert.deepEqual(maps(), ['window-map?live=1']);
+  timers.forEach((t) => t.fn());
+  await settle();
+  assert.deepEqual(maps(), ['window-map?live=1', 'window-map']);
+});

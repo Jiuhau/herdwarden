@@ -835,10 +835,12 @@
 
   let mapRequest = 0;
   let mapInFlight = false;
+  let primed = false; // 启动后的第一次读过没有
   async function fetchWindowMap(manual) {
     const request = ++mapRequest;
     mapInFlight = true;
-    const live = state.page === 'map';
+    // 启动后第一次也读实时的：缓存里没有型号和账号，先画出来等进页面再补齐就会闪一下
+    const live = state.page === 'map' || !primed;
     state.map.loading = Boolean(manual);
     if (manual && host.isActive('map')) renderTopbar();
     try {
@@ -870,6 +872,7 @@
     } finally {
       if (request === mapRequest) {
         mapInFlight = false;
+        primed = true;
         state.map.loading = false;
         if (manual && host.isActive('map')) renderTopbar();
       }
