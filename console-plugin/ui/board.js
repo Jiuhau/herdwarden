@@ -333,8 +333,8 @@ window.createBoardView = function ({ esc, showToast, apiGet, apiPost, scroller, 
 
   function relay() {
     const r = relayNow(), off = editable() ? '' : ' disabled';
-    return '<div class="board-row board-relay"><label><input type="checkbox" data-relay="on" data-k="relay-on"' + (r.on ? ' checked' : '') + off + '>额度用尽时自动交接（须开启自动换号）。先同家，再按看板换家。点名账号不换。仅指定 AI 或型号时限同家同型号。</label>' +
-      '<label>设置值 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>%，当前调度按不足 1% 交接</label>' +
+    return '<div class="board-row board-relay"><label><input type="checkbox" data-relay="on" data-k="relay-on"' + (r.on ? ' checked' : '') + off + '>额度快用完时自动换 AI 接着做</label>' +
+      '<label>剩余 <input type="number" min="0" max="100" step="1" value="' + r.startBelow + '" data-relay="startBelow" data-k="relay-below"' + off + '>% 时开始交接</label>' +
       '<label><input type="number" min="0" max="600" step="5" value="' + r.waitMinutes + '" data-relay="waitMinutes" data-k="relay-wait"' + off + '> 分钟内重置则等原账号</label></div>';
   }
 
