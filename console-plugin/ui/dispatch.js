@@ -153,7 +153,7 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     const no = m.refused + m.partial;
     const list = (d.refused || []).filter(function (r) { return r.client === m.client && r.model === m.model; });
     return '<div class="refusal-model' + (open ? ' open' : '') + '"><button type="button" class="refusal-row" data-toggle="' + esc(key) + '" aria-expanded="' + open + '">' +
-        '<span class="name">' + (m.model === UNKNOWN ? '未记录模型' : esc(m.model)) + '</span><span>' + m.sent + ' 次</span><span class="' + (no ? 'bad' : 'muted') + '">' + no + ' 次</span>' +
+        '<span class="name" title="' + esc(m.model === UNKNOWN ? '未记录模型' : m.model) + '">' + (m.model === UNKNOWN ? '未记录模型' : esc(m.model)) + '</span><span>' + m.sent + ' 次</span><span class="' + (no ? 'bad' : 'muted') + '">' + no + ' 次</span>' +
         '<span class="share"><i style="width:' + (m.sent ? Math.min(100, no / m.sent * 100) : 0) + '%"></i></span><span>' + share(m) + '</span>' +
         '<span class="' + (m.inWindow ? 'warn' : 'muted') + '">' + (m.inWindow ? m.inWindow + ' 次' : '—') + '</span></button>' +
       (open ? '<div class="refusal-more"><p>' + m.kinds.slice().sort(function (a, b) { return b.dispatched - a.dispatched; }).map(function (k) {
