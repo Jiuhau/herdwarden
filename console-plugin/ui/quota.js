@@ -214,7 +214,7 @@
 
   function renderTopbar() {
     host.topbar.set({ pill: statusPill(), actions:
-        '<button type="button" class="btn btn-secondary' + (state.status.pending ? ' spinning' : '') + '" id="topRefreshStatusBtn" title="刷新剩余额度 (F5)">' +
+        '<button type="button" class="btn btn-secondary' + (state.status.pending ? ' spinning' : '') + '" id="topRefreshStatusBtn" title="快捷键 F5">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>' +
           '<span>刷新</span>' +
         '</button>' +
@@ -289,7 +289,7 @@
     state.status.agents = state.status.agents.slice().sort(function (a, b) { return (rank.has(a.key) ? rank.get(a.key) : 1e9) - (rank.has(b.key) ? rank.get(b.key) : 1e9); });
     sorting.dirty = false;
     renderStatusView();
-    apiPost('/api/order', { order: keys }).catch(function () { showToast('排序没保存上，下次打开可能会变回原样'); });
+    apiPost('/api/order', { order: keys }).catch(function () { showToast('排序保存失败，下次打开将恢复原顺序。'); });
   }
 
   els.viewStatus.addEventListener('pointerup', finishSorting);
@@ -341,16 +341,16 @@
 
   const TODO = {
     login: {
-      label: function () { return '要登录'; },
+      label: function () { return '需登录'; },
       body: function (item) {
-        return '<p>' + (item.command ? '开一个终端运行 <code>' + esc(item.command) + '</code>，' : '打开它') + '登录好之后，到「额度」页点「刷新」。</p><p class="impact">' + esc(item.text) + '</p>' +
+        return '<p>' + (item.command ? '在终端运行 <code>' + esc(item.command) + '</code> 完成登录，' : '登录后') + '再到「额度」页点击「刷新」。</p><p class="impact">' + esc(item.text) + '</p>' +
           (item.command ? '<div class="btn-row">' + host.todo.button('copy', item, '复制命令') + '</div>' : '');
       }
     },
     quota: {
-      label: function () { return '没额度'; },
+      label: function () { return '额度已用尽'; },
       body: function (item) {
-        return '<p>' + esc(item.text) + '</p>' + (item.resetsAt ? '<p>最早 ' + esc(host.formatFullTime(item.resetsAt)) + ' 有一个账号恢复。</p>' : '');
+        return '<p>' + esc(item.text) + '</p>' + (item.resetsAt ? '<p>最早恢复时间：' + esc(host.formatFullTime(item.resetsAt)) + '</p>' : '');
       }
     }
   };

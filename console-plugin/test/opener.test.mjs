@@ -67,7 +67,7 @@ test('改提示词：点的是哪段就写哪段和它的文件，和派活页�
 
 test('提示词的文件没配置时说明原因，不开窗', async (t) => {
   const { opener, sent } = setup(t);
-  for (const prompt of ['rules', 'skill']) await assert.rejects(opener().open({ account: 'team-claude', prompt, text: 'x' }), /还没配置/);
+  for (const prompt of ['rules', 'skill']) await assert.rejects(opener().open({ account: 'team-claude', prompt, text: 'x' }), /未配置该提示词文件路径/);
   assert.deepEqual(sent, []);
 });
 
@@ -88,8 +88,8 @@ test('没写内容、太长、账号不对，都不开窗', async (t) => {
 
 test('没做成时说清窗口留没留下，之后还能再试', async (t) => {
   const { opener, focused } = setup(t), ask = { account: 'team-claude', text: '加' };
-  for (const [reply, want] of [[{ error: '没有工作区', paneId: null }, /窗口没开成/], [{ error: '没送到', paneId: 'w4:p9' }, /窗口开了，但没确认它收到/],
-    [Object.assign(new Error('超时'), { code: 'TIMEOUT' }), /先去 Herdr 看看/], [new SyntaxError('bad json'), /先去 Herdr 看看/]]) {
+  for (const [reply, want] of [[{ error: '没有工作区', paneId: null }, /打开窗口失败/], [{ error: '没送到', paneId: 'w4:p9' }, /窗口已打开但未确认收到指令/],
+    [Object.assign(new Error('超时'), { code: 'TIMEOUT' }), /请先确认窗口是否已打开/], [new SyntaxError('bad json'), /请先确认窗口是否已打开/]]) {
     const one = opener(reply);
     await assert.rejects(one.open(ask), want);
     await assert.rejects(one.open(ask), want); // 没有卡在「上一个窗口还在打开」

@@ -125,11 +125,11 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
     const shownEnded = open ? ended : ended.slice(0, ENDED_SHOWN);
     const hidden = Math.max(0, ended.length - shownEnded.length);
     return '<div class="talk-block first">' +
-      label(total ? '它派出去的活，共 ' + total + ' 个' : '它派出去的活') +
+      label(total ? '派发任务（' + total + '）' : '派发任务') +
       (total
         ? windows.concat(active.map(jobRow), shownEnded.map(jobRow)).join('') +
-          (hidden ? '<button type="button" class="more-btn" data-detail-more-ended="' + esc(item.id) + '" data-key="detail-more-ended-' + esc(item.id) + '">展开其余 ' + hidden + ' 个已结束</button>' : '')
-        : '<p class="tier-hint">还没有派出去的活。</p>') +
+          (hidden ? '<button type="button" class="more-btn" data-detail-more-ended="' + esc(item.id) + '" data-key="detail-more-ended-' + esc(item.id) + '">展开其余 ' + hidden + ' 个已结束任务</button>' : '')
+        : '<p class="tier-hint">暂无派发任务。</p>') +
     '</div>';
   }
 
@@ -176,15 +176,15 @@ window.createWindowDetail = function ({ esc, formatClock, paint, badge, asksYou,
       '<div class="talk-body" data-scroll="proj-' + esc(workspace) + '">' +
         '<div class="talk-block first">' +
           label('项目窗口（' + list.length + '）') +
-          (winRows || '<p class="tier-hint">当前没有打开的窗口。</p>') +
+          (winRows || '<p class="tier-hint">暂无打开的窗口。</p>') +
         '</div>' +
         '<div class="talk-block">' +
           label('谁在等谁') +
-          (waits.length ? '<div class="collab-list">' + waits.map(renderWaitRow).join('') + '</div>' : '<p class="tier-hint">当前没有跨窗任务等待。</p>') +
+          (waits.length ? '<div class="collab-list">' + waits.map(renderWaitRow).join('') + '</div>' : '<p class="tier-hint">暂无跨窗等待。</p>') +
         '</div>' +
         '<div class="talk-block">' +
           label('最近窗口互发') +
-          (tells.length ? '<div class="collab-list">' + tells.map(renderTellRow).join('') + '</div>' : '<p class="tier-hint">近期没有窗口互发记录。</p>') +
+          (tells.length ? '<div class="collab-list">' + tells.map(renderTellRow).join('') + '</div>' : '<p class="tier-hint">暂无互发记录。</p>') +
         '</div>' +
       '</div>';
   }

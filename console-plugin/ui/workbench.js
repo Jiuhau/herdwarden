@@ -132,7 +132,7 @@
   const GO_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
   function goButton(item) {
-    return '<button type="button" class="go-btn" data-focus-pane="' + esc(item.id) + '" data-key="go-' + esc(item.id) + '" title="跳到这个窗口" aria-label="跳到这个窗口">' + GO_ICON + '</button>';
+    return '<button type="button" class="go-btn" data-focus-pane="' + esc(item.id) + '" data-key="go-' + esc(item.id) + '" title="跳到窗口" aria-label="跳到窗口">' + GO_ICON + '</button>';
   }
 
   // It stopped and its last words were a question. A child window asks its main window, not the user.
@@ -254,12 +254,12 @@
         '<button type="button" class="btn btn-sm btn-secondary" id="mapAlertRetryBtn">立即重试</button>' +
       '</div>' +
       '<div class="map-controls">' +
-        '<div id="mapFilterPills" class="role-pills" role="group" aria-label="看哪种窗口"></div>' +
+        '<div id="mapFilterPills" class="role-pills" role="group" aria-label="窗口类型筛选"></div>' +
         '<div id="mapAccountPills" class="role-pills account-pills" role="group" aria-label="按账号筛选" style="display:none;"></div>' +
         '<span id="mapMatchHint" class="match-hint" style="display:none;"></span>' +
         '<div class="search-wrap">' +
           '<svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-          '<input id="mapSearchInput" class="search-input" type="text" placeholder="搜窗口、任务、工作区" autocomplete="off" spellcheck="false">' +
+          '<input id="mapSearchInput" class="search-input" type="text" placeholder="搜索窗口、任务、工作区" autocomplete="off" spellcheck="false">' +
           '<span id="mapSearchKbd" class="search-kbd">/</span>' +
           '<button id="mapSearchClear" class="search-clear" type="button">清空</button>' +
         '</div>' +
@@ -423,13 +423,13 @@
       setPill({ text: '数据已过期 · ' + (hasAt ? formatClock(at) + '（' + formatAge(ageMs) + '）' : '时间戳缺失'), tone: 'stale' });
       showMapAlert(
         state.map.loadError
-          ? ('最近一次刷新读取失败，当前仍显示过期快照（更新于 ' + formatFullTime(at) + '）。')
-          : ('数据已超过 2 分钟未更新（最后快照：' + formatFullTime(at) + '），当前窗口关系可能不是最新状态。'),
+          ? ('刷新失败，当前为过期快照（' + formatFullTime(at) + '）。')
+          : ('已超过 2 分钟未更新（' + formatFullTime(at) + '），数据可能已过期。'),
         !state.map.loadError
       );
     } else if (state.map.loadError) {
       setPill({ text: '更新于 ' + formatClock(at) + ' · 重试中', tone: 'loading' });
-      showMapAlert('暂时读不到 Herdr，当前显示 ' + formatClock(at) + ' 的缓存。', true);
+      showMapAlert('无法连接 Herdr，显示 ' + formatClock(at) + ' 的缓存。', true);
     } else {
       setPill({ text: '更新于 ' + formatClock(at) + ' · ' + formatAge(ageMs), tone: 'live' });
       hideMapAlert();
@@ -499,7 +499,7 @@
   function renderAccountPills(entries) {
     return entries.map(function (e) {
       const on = state.map.accountFilter === e.id;
-      const parts = '它自己的窗口 ' + e.own + ' 个，派了它活的 ' + e.others + ' 个' + (e.gone ? '（其中窗口已关的 ' + e.gone + ' 个）' : '');
+      const parts = '自身窗口 ' + e.own + ' 个，派给该账号的窗口 ' + e.others + ' 个' + (e.gone ? '（含已关窗口 ' + e.gone + ' 个）' : '');
       const tip = e.label + '：' + parts + (on ? '（再次点击取消筛选）' : '');
       return '<button type="button" class="role-pill' + (on ? ' active' : '') + '" data-account-filter="' + esc(e.id) + '" data-key="acct-' + esc(e.id) + '" aria-pressed="' + on + '" title="' + esc(tip) + '"><span>' + esc(e.label) + '</span><span class="pill-num">' + e.count + '</span></button>';
     }).join('');
@@ -568,9 +568,9 @@
       tasks.filter(function (t) { return work.bucket(t) === 'running' || work.bucket(t) === 'queued'; }).length;
     const waiting = kids.filter(function (k) { return k.pending || k.status === '等输入'; }).length +
       tasks.filter(function (t) { return work.bucket(t) === 'review'; }).length;
-    const stats = [running ? '<span class="live-sub">' + running + ' 个在跑</span>' : '', waiting ? '<span class="wait-sub">' + waiting + ' 个等主窗看</span>' : '',
+    const stats = [running ? '<span class="live-sub">' + running + ' 个运行中</span>' : '', waiting ? '<span class="wait-sub">' + waiting + ' 个待处理</span>' : '',
       total - running - waiting > 0 ? (total - running - waiting) + ' 个已结束' : ''].filter(Boolean).join(' · ');
-    const note = kind === 'orphan' ? '派它的窗口已经关了：' + (item.lastParentName || item.lastParent || '未知') : kind === 'unknown' ? '还没认出它是谁开的' : '';
+    const note = kind === 'orphan' ? '所属窗口已关闭：' + (item.lastParentName || item.lastParent || '未知') : kind === 'unknown' ? '来源未知' : '';
     const who = knownAccountCommand(item.account) || item.client || '未知';
     const meta = [esc(roleLabel(kind)), highlightText(who, q), item.model ? highlightText(item.model, q) : '', item.effort ? highlightText(item.effort, q) : '', highlightText(item.workspace, q), note ? esc(note) : ''].filter(Boolean).join(' · ');
     const metaTitle = [roleLabel(kind), who, item.model, item.effort, item.workspace, note].filter(Boolean).join(' · ');
@@ -579,11 +579,11 @@
         '<div class="node-head"><div class="node-name">' + highlightText(item.name, q) + '</div>' + goButton(item) + '</div>' +
         '<div class="node-foot">' + renderStatusBadge(asksYou(item) ? '等你回话' : item.status) +
           '<span class="node-meta" title="' + esc(metaTitle) + '">' + meta + '</span>' + renderReport(item) +
-        (total ? '<button type="button" class="fold-btn" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" data-key="fold-' + esc(item.id) + '" title="' + (open ? '收起' : '展开看它派的活') + '">' +
+        (total ? '<button type="button" class="fold-btn" data-toggle-cluster="' + esc(item.id) + '" aria-expanded="' + open + '" data-key="fold-' + esc(item.id) + '" title="' + (open ? '收起' : '展开子任务') + '">' +
           '<span>' + stats + '</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>' : '') +
       '</div></div>' +
       (total && open ? '<div class="children-branch"><ul class="tree-list">' + (visibleKids.map(function (kid) { return renderChild(kid, q); }).join('') + work.rows(tasks, q, item.session, acct) ||
-        '<li class="tree-item"><div class="child-node none">它派的活里没有符合搜索的</div></li>') + '</ul></div>' : '') +
+        '<li class="tree-item"><div class="child-node none">无匹配的子任务</div></li>') + '</ul></div>' : '') +
     '</article>';
   }
 
@@ -691,8 +691,8 @@
     const strays = role === 'all' && settled() ? work.strays(sessions(), windowsLive(), q, acct) : '';
     if (html || strays) return (html ? '<div class="cluster-list">' + html + '</div>' : '') + strays + work.limitNote();
     return (state.map.items.length === 0
-      ? '<div class="empty-state"><h3>现在没有开着的 AI 窗口</h3><p>窗口打开后会自动出现。</p></div>'
-      : '<div class="empty-state"><h3>没有符合条件的窗口或任务</h3><p>换个关键词，或切回「全部」。</p></div>') + work.limitNote();
+      ? '<div class="empty-state"><h3>暂无打开的 AI 窗口</h3><p>打开后自动显示。</p></div>'
+      : '<div class="empty-state"><h3>无匹配结果</h3><p>请更换关键词或切换至「全部」。</p></div>') + work.limitNote();
   }
 
   function wide() { return window.matchMedia('(min-width: 1001px)').matches; }
@@ -814,7 +814,7 @@
       if (request !== mapRequest) return;
       if (live) state.map.liveFailed = true;
       state.map.loadError = 'network';
-      state.map.errorMessage = '读取窗口关系数据失败，稍后将自动重试。';
+      state.map.errorMessage = '读取窗口数据失败，稍后自动重试。';
       updateMapPill();
       renderMapAll();
     } finally {
@@ -830,7 +830,7 @@
     if (!paneId) return;
     try {
       await apiPost('/api/focus-window', { paneId: paneId });
-      showToast('已跳到那个窗口');
+      showToast('已跳转');
     } catch (err) {
       showToast((err && err.message) ? err.message : '窗口已关闭或无法跳转');
     }
@@ -947,7 +947,7 @@
   function topbar() {
     updateMapPill();
     host.topbar.set({ actions:
-      '<button type="button" class="btn btn-secondary' + (state.map.loading ? ' spinning' : '') + '" id="topRefreshMapBtn" title="立即重新读取窗口和任务 (F5)">' +
+      '<button type="button" class="btn btn-secondary' + (state.map.loading ? ' spinning' : '') + '" id="topRefreshMapBtn" title="快捷键 F5">' +
           '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>' +
           '<span>刷新</span>' +
         '</button>' });

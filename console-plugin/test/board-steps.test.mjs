@@ -68,13 +68,13 @@ test('指着哪：框里是并行，别处就近插成一步；横排看左右�
 
 test('箭头上写这一步实际的条件', () => {
   const when = (...ais) => S.nextWhen({ ais }, 'normal');
-  assert.equal(when(ai('a')), '没额度就往下');
-  assert.equal(when(ai('a', { minWeekly: 20 })), '剩不到 20% 就往下');
-  assert.equal(when(ai('a', { max: 2 })), '没额度或满 2 个就往下');
-  assert.equal(when(ai('a'), ai('b')), '都没额度就往下');
-  assert.equal(when(ai('a', { minWeekly: 20 }), ai('b')), '都用不了就往下');
-  assert.equal(when(ai('a', { levels: ['hard'] })), '不接普通的活，往下');
-  assert.equal(when(ai('a', { levels: ['hard'], minWeekly: 50 }), ai('b')), '没额度就往下', '这种难度本来就不接的不算');
+  assert.equal(when(ai('a')), '无额度时跳过');
+  assert.equal(when(ai('a', { minWeekly: 20 })), '低于 20% 时跳过');
+  assert.equal(when(ai('a', { max: 2 })), '无额度或达 2 个时跳过');
+  assert.equal(when(ai('a'), ai('b')), '都无额度时跳过');
+  assert.equal(when(ai('a', { minWeekly: 20 }), ai('b')), '均不可用时跳过');
+  assert.equal(when(ai('a', { levels: ['hard'] })), '不接普通，跳过');
+  assert.equal(when(ai('a', { levels: ['hard'], minWeekly: 50 }), ai('b')), '无额度时跳过', '这种难度本来就不接的不算');
   assert.equal(S.limits(ai('a')), '');
   assert.equal(S.limits(ai('a', { minWeekly: 20, levels: ['hard'], max: 2 })), '剩 20% 以上 · 只接难 · 最多 2 个');
 });
@@ -83,15 +83,15 @@ test('标签的名字：上限和管家一样，重名、撞旧名字、撞编�
   assert.deepEqual([S.NAME_MAX, S.NOTE_MAX, S.WAS_MAX, S.LANES_MAX], [LANE_LIMITS.name, LANE_LIMITS.note, LANE_LIMITS.was, LANE_LIMITS.lanes]);
   const lanes = [{ id: 'ui', name: '前端', note: '' }, { id: 'c-1', name: '写文档', note: '', was: ['文档'] }, { id: 'other', name: '其余的活', note: '' }];
   assert.equal(S.badLane(lanes, '出图', '封面'), '');
-  assert.match(S.badLane(lanes, '  ', ''), /还没写/);
-  assert.match(S.badLane(lanes, '一二三四五六七八九十一二三', ''), /12 个字/);
-  assert.match(S.badLane(lanes, '出图', '字'.repeat(61)), /60 个字/);
-  assert.match(S.badLane(lanes, ' 前 端 ', ''), /已经有叫「前端」的了/);
-  assert.match(S.badLane(lanes, '文档', ''), /以前用过/);
+  assert.match(S.badLane(lanes, '  ', ''), /请输入名称/);
+  assert.match(S.badLane(lanes, '一二三四五六七八九十一二三', ''), /12 字/);
+  assert.match(S.badLane(lanes, '出图', '字'.repeat(61)), /60 字/);
+  assert.match(S.badLane(lanes, ' 前 端 ', ''), /已存在同名类别「前端」/);
+  assert.match(S.badLane(lanes, '文档', ''), /曾用过此名称/);
   // 内置编号不许别人用：标签删了、写成大写或带空格也一样；改的就是它自己可以
   for (const name of ['UI', ' reverse ', 'Other', 'o t h e r']) {
-    assert.match(S.badLane(lanes, name, ''), /内置标签的代号/, name);
-    assert.match(S.badLane(lanes, name, '', 'c-1'), /内置标签的代号/, name);
+    assert.match(S.badLane(lanes, name, ''), /内置代号/, name);
+    assert.match(S.badLane(lanes, name, '', 'c-1'), /内置代号/, name);
   }
   assert.equal(S.badLane(lanes, 'UI', '', 'ui'), '');
   assert.equal(S.badLane(lanes, '文档', '', 'c-1'), '', '改回自己的旧名字可以');

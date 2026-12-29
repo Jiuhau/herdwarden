@@ -124,7 +124,7 @@ test('派活页的自定义时间和改提示词走「添加 Agent」那个弹�
   const { made, seen, elements } = plugin({ dispatch: { accounts: [account], prompts: [{ id: 'rules', title: '总规则', text: '' }], recent: [], refusals: [] } });
   seen.page = 'dispatch';
   await made.pages.dispatch.enter();
-  assert.deepEqual({ ...seen.topbar.pill }, { text: '1 个号可以直接派', tone: '' });
+  assert.deepEqual({ ...seen.topbar.pill }, { text: '1 个账号可自动派活', tone: '' });
   const click = (attr, value) => elements['view-dispatch'].listeners.click({ preventDefault() {}, target: { closest: (s) => (s === `[${attr}]` ? { getAttribute: () => value } : null) } });
   click('data-schedule', 'k');
   click('data-edit-prompt', 'rules');

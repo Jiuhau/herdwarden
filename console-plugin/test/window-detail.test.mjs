@@ -38,7 +38,7 @@ test('main window detail removes chat blocks, lists all active tasks directly, c
   assert.match(initial, /等你回话/);
   assert.match(initial, /data-focus-pane="w1:p1"[^>]*>跳到窗口/);
   // 8 个在跑全部列出 + 10 个已结束 = 18 个 data-task，且有展开其余 3 个已结束按钮
-  assert.match(initial, /它派出去的活，共 22 个/);
+  assert.match(initial, /派发任务（22）/);
   assert.equal(initial.match(/data-task=/g).length, 18);
   assert.match(initial, /data-detail-more-ended="w1:p1"[^>]*>展开其余 3 个已结束/);
   // 没有协作动态时不展示「窗口协作动态」区块
@@ -89,8 +89,8 @@ test('projectHtml renders project windows, waits, recent tells, empty hints, and
   ];
   const empty = view.projectHtml('proj' + EVIL, wsWindows);
   assert.match(empty, /同项目协作 · 2 个窗口/);
-  assert.match(empty, /当前没有跨窗任务等待/);
-  assert.match(empty, /近期没有窗口互发记录/);
+  assert.match(empty, /暂无跨窗等待/);
+  assert.match(empty, /暂无互发记录/);
   assert.doesNotMatch(empty, /<img/);
 
   projData = {

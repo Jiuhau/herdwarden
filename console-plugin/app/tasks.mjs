@@ -30,7 +30,7 @@ const INHERITED = ['DISPATCH_ROLE', 'DISPATCH_MAIN', 'DISPATCH_MAIN_PANE', 'DISP
 export class SchedulerError extends UserError {
   constructor(message, code = 'ERROR') { super(message, code); }
 }
-const down = (message = '调度程序没启动') => new SchedulerError(message, 'DOWN');
+const down = (message = '调度程序未启动') => new SchedulerError(message, 'DOWN');
 
 export function want(value, pattern, what) {
   if (typeof value !== 'string' || !pattern.test(value)) throw new UserError(`${what}不对`);
@@ -64,7 +64,7 @@ function toolRow(item) {
   }
   if (kind === 'search') return ['搜索', detail.query, null];
   if (kind === 'fetch') return ['打开网页', detail.url, null];
-  if (kind === 'sub_agent') return ['派小助手', detail.description, null];
+  if (kind === 'sub_agent') return ['子代理', detail.description, null];
   if (kind === 'plan' || kind === 'plain_text') return [field(detail.label) || '计划', detail.text, null];
   return [field(item.name) || '用工具', detail.input, null];
 }
@@ -99,7 +99,7 @@ export function processRow(entry) {
     text = '';
   } else if (['user_message', 'assistant_message', 'reasoning'].includes(kind)) {
     Object.assign(row, { kind: { user_message: 'user', assistant_message: 'ai', reasoning: 'think' }[kind],
-      title: { user_message: '发给它的', assistant_message: '它说', reasoning: '它在想' }[kind] });
+      title: { user_message: '发送', assistant_message: '回复', reasoning: '思考' }[kind] });
     text = entry.text;
     if (kind === 'user_message' && typeof text === 'string') text = text.split(SCHEDULER_NOTE)[0];
     if (kind === 'assistant_message' && typeof text === 'string') text = text.replace(IMAGE_LINK, '（截图）');
@@ -107,7 +107,7 @@ export function processRow(entry) {
     Object.assign(row, { kind: 'note', title: '出错' });
     text = entry.message || entry.error;
   } else if (kind === 'compaction') {
-    Object.assign(row, { kind: 'note', title: '整理了一次上下文' });
+    Object.assign(row, { kind: 'note', title: '已压缩上下文' });
     text = '';
   } else if (kind === 'todo') {
     Object.assign(row, { kind: 'note', title: '待办清单' });
@@ -227,7 +227,7 @@ export class Tasks {
   headers() {
     let token = '';
     try { token = fs.readFileSync(path.join(this.settings.schedulerData, 'api-token'), 'utf8').trim(); } catch {}
-    if (!token) throw down('调度程序还没启动过');
+    if (!token) throw down('调度程序尚未启动');
     return { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
   }
 
@@ -240,26 +240,26 @@ export class Tasks {
         headers: { ...headers, 'content-length': body.length }, agent: false }, (response) => {
         const chunks = [];
         response.on('data', (c) => chunks.push(c));
-        response.on('error', () => fail(new SchedulerError('和调度程序的连接断了，看一眼最新状态再决定要不要重试', 'LOST')));
-        response.on('aborted', () => fail(new SchedulerError('和调度程序的连接断了，看一眼最新状态再决定要不要重试', 'LOST')));
+        response.on('error', () => fail(new SchedulerError('与调度程序连接中断，请确认状态后再试', 'LOST')));
+        response.on('aborted', () => fail(new SchedulerError('与调度程序连接中断，请确认状态后再试', 'LOST')));
         response.on('end', () => {
           if (settled) return;
           let value;
-          try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return fail(new SchedulerError('调度程序的回复读不懂', 'FORMAT')); }
-          if (response.statusCode === 401) return fail(new SchedulerError('和调度程序对不上口令，重启它再试', 'TOKEN'));
+          try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return fail(new SchedulerError('调度程序返回格式异常', 'FORMAT')); }
+          if (response.statusCode === 401) return fail(new SchedulerError('调度程序口令不匹配，请重启后重试', 'TOKEN'));
           settled = true;
           clearTimeout(timer);
           if (isObject(value) && value.ok === true) return resolve(value.result);
           const error = isObject(value) && isObject(value.error) ? value.error : {};
-          return reject(new SchedulerError(field(error.message, 600) || '调度程序没做成，也没说原因', field(error.code) || 'ERROR'));
+          return reject(new SchedulerError(field(error.message, 600) || '调度程序操作失败（未返回原因）', field(error.code) || 'ERROR'));
         });
       });
       const timer = setTimeout(() => {
-        fail(new SchedulerError(sent ? '调度程序没有及时回应，看一眼最新状态再决定要不要重试' : '连不上调度程序', 'TIMEOUT'));
+        fail(new SchedulerError(sent ? '调度程序响应超时，请确认状态后再试' : '无法连接调度程序', 'TIMEOUT'));
         request.destroy();
       }, timeout * 1000);
       request.on('socket', (socket) => socket.once('connect', () => { sent = true; }));
-      request.on('error', () => fail(sent ? new SchedulerError('和调度程序的连接断了，看一眼最新状态再决定要不要重试', 'LOST') : down()));
+      request.on('error', () => fail(sent ? new SchedulerError('与调度程序连接中断，请确认状态后再试', 'LOST') : down()));
       request.end(body);
     });
   }
@@ -478,15 +478,15 @@ export class Tasks {
 
   async transfer(payload) {
     const targets = await this.targets();
-    if (!targets) throw new UserError('现在读不到窗口清单，先别移交');
+    if (!targets) throw new UserError('无法读取窗口列表，请稍后移交');
     const target = targets.get(payload.toPane);
-    if (!target || target.role === 'child') throw new UserError('这个窗口接不了任务，换一个');
+    if (!target || target.role === 'child') throw new UserError('该窗口无法接收任务，请选择其他窗口');
     const args = { to: target.session, toName: field(target.name, 108) };
     if (['claude', 'codex', 'kimi', 'agy'].includes(target.client)) args.toClient = target.client;
     if (payload.task) args.task = want(payload.task, TASK_RE, '任务编号');
     else {
       args.from = want(payload.from, SESSION_RE, '窗口会话');
-      if (args.from === args.to) throw new UserError('任务本来就在这个窗口');
+      if (args.from === args.to) throw new UserError('任务已在当前窗口');
     }
     return { ok: true, name: args.toName, ...await this.call('transfer', args) };
   }
@@ -503,19 +503,19 @@ export class Tasks {
   /** 签收已关窗口留下的已结束任务未读提醒。支持按单任务 { task } 或按已关父窗口 { from }。 */
   async ack(payload) {
     const targets = await this.targets();
-    if (!targets) throw new UserError('现在读不到窗口清单，先别签收');
+    if (!targets) throw new UserError('无法读取窗口列表，请稍后签收');
     const live = new Set([...targets.values()].map((i) => i.session));
     let endedIds;
     if (payload.task !== undefined && payload.task !== null) {
       const taskId = want(payload.task, TASK_RE, '任务编号');
       const detail = await this.call('show', { task: taskId });
-      if (live.has(detail.parent)) throw new UserError('原窗口还开着，不能在这里签收');
-      if (!ENDED.includes(detail.status?.code)) throw new UserError('任务还没结束，不能签收');
+      if (live.has(detail.parent)) throw new UserError('原窗口仍打开，无法在此签收');
+      if (!ENDED.includes(detail.status?.code)) throw new UserError('任务未结束，无法签收');
       if (!(detail.unread > 0)) return { ok: true, count: 0 };
       endedIds = new Set([taskId]);
     } else {
       const from = want(payload.from, SESSION_RE, '窗口会话');
-      if (live.has(from)) throw new UserError('原窗口还开着，不能在这里签收');
+      if (live.has(from)) throw new UserError('原窗口仍打开，无法在此签收');
       const list = await this.call('list', { limit: TASK_LIMIT });
       endedIds = new Set(list.filter((t) => t.parent === from && ENDED.includes(t.status?.code) && t.unread > 0).map((t) => t.id));
       if (!endedIds.size) return { ok: true, count: 0 };
@@ -536,7 +536,7 @@ export class Tasks {
     if (this.starting) return { ok: true, starting: true };
     this.starting = true;
     this.startError = '';
-    Promise.resolve().then(this.startCommand).then((error) => error, () => '没启动起来，等了很久没有结果').then((error) => {
+    Promise.resolve().then(this.startCommand).then((error) => error, () => '启动超时，未返回结果').then((error) => {
       this.starting = false;
       this.startError = field(error || '', 600);
       this.wake();
@@ -549,7 +549,7 @@ export class Tasks {
   async startScheduler() {
     const done = await run(process.execPath, [this.settings.schedulerCli, 'start', '--json'], { timeout: 150_000, env: await loginPath(this.env) });
     if (!done.code) return '';
-    try { return JSON.parse(done.stdout).error.message; } catch { return '没启动起来，原因没读到'; }
+    try { return JSON.parse(done.stdout).error.message; } catch { return '启动失败，未获取原因'; }
   }
 
   // ---------- 要授权和要回答的 ----------
@@ -558,7 +558,7 @@ export class Tasks {
     if (decision !== 'allow' && decision !== 'deny') throw new UserError('只能允许或拒绝');
     const waiting = (await this.call('show', { task })).permissions || [];
     const raw = waiting.find((p) => p.id === payload.id);
-    if (!raw) throw new UserError('这条已经处理过了');
+    if (!raw) throw new UserError('该请求已处理');
     const { questions } = question(raw);
     let response = {};
     if (decision === 'allow' && questions.length) {
@@ -620,13 +620,13 @@ export class Tasks {
   /** 只给命令时先停后台。开窗时等终端就绪才停，免得空等一场就打断正在做的事。 */
   async takeover(payload) {
     const task = want(payload.task, TASK_RE, '任务编号'), opening = payload.open === true;
-    if (this.openingTasks.has(task)) throw new SchedulerError('正在接管这个任务');
+    if (this.openingTasks.has(task)) throw new SchedulerError('任务正在接管中');
     this.openingTasks.add(task);
     let handedOff = false;
     try {
       if (opening) {
         const item = await this.locked(() => {
-          if (this.takeovers[task] && this.takeovers[task].state !== 'released') throw new SchedulerError('已经接管过了');
+          if (this.takeovers[task] && this.takeovers[task].state !== 'released') throw new SchedulerError('任务已被接管');
           return this.set(task, { state: 'opening', paneId: null, line: '', cwd: null, notes: [], error: '',
             sessionId: null, reserved: false, starting: false, at: Date.now() });
         });
@@ -753,10 +753,10 @@ export class Tasks {
           const retry = view?.status.code === 'running' && released?.status.code === 'stopped' &&
             released.sessionId === view.sessionId && released.runs === view.runs;
           item = this.set(task, { state: 'released', starting: false, reserved: false, paneId: null, line: '',
-            error: `窗口没开成，可以重新接管。${reason}` });
+            error: `打开窗口失败，可重新接管。${reason}` });
           return retry;
         } catch (e) {
-          this.set(task, { state: 'failed', starting: false, error: `窗口没开成，接管仍在。${reason}。 ${field(e.message, 300)}` });
+          this.set(task, { state: 'failed', starting: false, error: `打开窗口失败，仍处于接管状态。${reason}。 ${field(e.message, 300)}` });
         }
       });
       // 只有本次接管刚停下的那一轮才续跑。调度会再次检查会话、目录和进程。
@@ -764,7 +764,7 @@ export class Tasks {
         try {
           await this.call('resume', { task, requestId: 'console-' + randomUUID() }, 90);
         } catch (e) {
-          if (current()) this.set(task, { error: `${item.error} 后台续跑也没成功。${field(e.message, 300)}` });
+          if (current()) this.set(task, { error: `${item.error} 后台续跑失败。${field(e.message, 300)}` });
         }
       }
     }
@@ -782,7 +782,7 @@ export class Tasks {
           if (error.code !== 'pane_not_found') throw error;
           there = false;
         }
-        if (there) throw new SchedulerError('窗口还开着，关掉后再放回后台');
+        if (there) throw new SchedulerError('请先关闭窗口再放回后台');
       }
       const view = item.reserved === false ? null : await this.call('takeover-release', { task }, 40);
       this.forget(task);
@@ -849,10 +849,10 @@ export class Tasks {
         out.push({ id: 'pause:' + account, kind: 'paused', account, title: `${byId.has(account) ? name(byId.get(account)) : account} 已暂停派活`,
           text: field(reason, 400) });
       }
-      out.push(...stats.alerts.filter((a) => a.kind === 'backend').map((a) => ({ id: 'alert:backend', kind: 'backend', title: '后台任务停摆了', text: a.message, at: a.at })));
+      out.push(...stats.alerts.filter((a) => a.kind === 'backend').map((a) => ({ id: 'alert:backend', kind: 'backend', title: '后台任务已停摆', text: a.message, at: a.at })));
     } else if (stats.state === 'down') {
       const reason = this.downReason();
-      if (reason && !this.starting) out.push({ id: 'scheduler', kind: 'scheduler', title: '调度程序停下了，自动拉起没成功', text: reason });
+      if (reason && !this.starting) out.push({ id: 'scheduler', kind: 'scheduler', title: '调度程序已停止且自动重启失败', text: reason });
     }
     return out;
   }
@@ -861,7 +861,7 @@ export class Tasks {
   async asked(stats) {
     const out = [], tasks = new Map(stats.tasks.map((t) => [t.id, t])), asked = new Map();
     for (const item of await this.call('inbox', { forUser: true })) {
-      if (item.kind === 'permission') { if (!asked.has(item.task)) asked.set(item.task, '主窗请你来定'); }
+      if (item.kind === 'permission') { if (!asked.has(item.task)) asked.set(item.task, '待用户决定'); }
       else out.push({ id: `note:${item.id}`, kind: 'note', note: item.id, task: item.task, title: item.name, text: field(item.summary, 600), at: item.at });
     }
     const alone = [...tasks.values()].filter((t) => t.status.code === 'permission' && !asked.has(t.id));
@@ -869,7 +869,7 @@ export class Tasks {
       const targets = await this.targets();
       if (targets) {
         const live = new Set([...targets.values()].map((i) => i.session));
-        for (const t of alone) if (!live.has(t.parent)) asked.set(t.id, '主窗已经不在，只能你来定');
+        for (const t of alone) if (!live.has(t.parent)) asked.set(t.id, '主窗已关闭，需用户决定');
       }
     }
     for (const [task, why] of asked) {
