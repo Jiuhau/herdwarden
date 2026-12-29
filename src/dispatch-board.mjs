@@ -23,7 +23,7 @@ const ALL_LEVELS = Object.keys(DIFFICULTIES);
  * 接力设置的默认值。默认开着（用户 2026-12-26 定：他要的就是额度用完自动接着干），
  * 没有看板文件时也按这份算；共同约定里「没有看板时行为完全一样」只管派活顺序和把关，不管接力。
  */
-export const RELAY_DEFAULT = { on: true, startBelow: 5, waitMinutes: 30 };
+export const RELAY_DEFAULT = { on: true, startBelow: 5, backgroundBelow: 5, waitMinutes: 30 };
 
 /** 周期谁更长，用来找「最长的那个周期」。没见过的周期算最短。 */
 const SPAN = { five_hour: 1, week: 2, month: 3 };
@@ -208,9 +208,9 @@ function readRelay(value, where, problems) {
   if (value.on !== undefined) {
     if (typeof value.on === 'boolean') out.on = value.on; else problems.push(`${where}的接力开关写坏了，先当成没设`);
   }
-  for (const [key, name] of [['startBelow', '剩百分之几开始交接'], ['waitMinutes', '多久内重置就等']]) {
+  for (const [key, name] of [['startBelow', '剩百分之几开始交接'], ['backgroundBelow', '后台任务剩百分之几开始交接'], ['waitMinutes', '多久内重置就等']]) {
     if (value[key] === undefined) continue;
-    const n = key === 'startBelow' ? percent(value[key]) : (Number.isInteger(value[key]) && value[key] >= 0 ? value[key] : null);
+    const n = key !== 'waitMinutes' ? percent(value[key]) : (Number.isInteger(value[key]) && value[key] >= 0 ? value[key] : null);
     if (n === null) problems.push(`${where}的「${name}」写坏了，先用默认的`); else out[key] = n;
   }
   return Object.keys(out).length ? out : null;
@@ -291,9 +291,10 @@ export function defaultSteps(category, options = [], settings = null, board = nu
 // ---- 接力设置 ----
 
 /** 接力设置：某个主窗设了自己的就用它的，其余用全局的，都没写用默认的。 */
-export function relaySettings({ parent, board = null, now = Date.now() } = {}) {
+export function relaySettings({ parent, background = false, board = null, now = Date.now() } = {}) {
   const own = windowSetting({ parent, board, now });
-  return { ...RELAY_DEFAULT, ...(board?.global?.relay ?? {}), ...(own?.relay ?? {}) };
+  const { on, startBelow, backgroundBelow, waitMinutes } = { ...RELAY_DEFAULT, ...board?.global?.relay, ...own?.relay };
+  return { on, startBelow: background ? backgroundBelow : startBelow, waitMinutes };
 }
 
 // ---- 挑人 ----

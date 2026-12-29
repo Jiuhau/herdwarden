@@ -179,8 +179,9 @@ test('主窗：没单独设置时只能看；设了以后只写动过的那一�
   assert.deepEqual(Object.keys(now().windows.w1.lanes), ['ui']);
   assert.equal(read(now().windows.w1.lanes.ui), 'b+c > a');
   assert.equal(read(now().global.lanes.ui), 'a > b+c', '全局的不动');
+  await act.setRelay('backgroundBelow', 9, '');
   await act.setRelay('startBelow', 20, '');
-  assert.deepEqual(now().windows.w1.relay, { startBelow: 20 }, '只写改过的那一项，别的跟全局');
+  assert.deepEqual(now().windows.w1.relay, { backgroundBelow: 9, startBelow: 20 }, '只写改过的那一项，别的跟全局');
   await act.restoreDefault();
   assert.deepEqual(now().windows.w1.lanes, {});
   await act.setOwn(false);
@@ -216,7 +217,8 @@ test('在跑和排队的收成一行，展开看明细；接力三项都在；�
   const html = view({ problems: ['看板是第 9 版'], error: '调度程序没在跑' }).html();
   assert.match(html, /<summary[^>]*>运行中 1 个，排队 1 个<\/summary>[\s\S]*在跑的[\s\S]*等「在跑的」结束/);
   assert.match(html, /data-relay="on"[^>]*checked>额度快用完时自动换 AI 接着做/);
-  assert.match(html, /剩余 <input[^>]*value="5" data-relay="startBelow"[^>]*>% 时开始交接/);
+  assert.match(html, /交互窗口剩余低于 <input[^>]*value="5" data-relay="startBelow"[^>]*>% 时交接/);
+  assert.match(html, /后台任务剩余低于 <input[^>]*value="5" data-relay="backgroundBelow"[^>]*>% 时交接/);
   assert.match(html, /value="30" data-relay="waitMinutes"[^>]*> 分钟内重置则等原账号/);
   assert.match(html, /第 9 版/);
   assert.match(html, /无法读取调度数据：调度程序没在跑。顺序修改仍可保存/);

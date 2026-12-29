@@ -17,9 +17,9 @@ export function threshold(q, now, below = 1) {
 
 export const soon = (at, now, settings) => at > now && at - now <= settings.waitMinutes * 60000;
 export const localTime = at => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-export function firstReset(options, now, allowed) {
+export function firstReset(options, now, allowed, readLow = o => threshold(o.quota, now)) {
   return options.flatMap(o => {
-    const at = threshold(o.quota, now)?.at;
+    const at = readLow(o)?.at;
     return at && allowed(o) ? [{ account: o.account, at }] : [];
   }).sort((a, b) => a.at - b.at)[0];
 }

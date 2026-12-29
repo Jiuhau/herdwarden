@@ -98,7 +98,8 @@ export class Accounts {
   permitsNeeded(want, context) { return permitsNeeded((permit) => this.select(want, { ...context, skipAuthorization: permit }), want); }
   // 返回定下来的账号，不能派的退回并附可用名单
   select(want, context = {}) {
-    return chooseAccount(this.options({ ...context, category: want.category }), want, { permit: context.skipAuthorization, named: context.named, boardNamed: context.boardNamed, prefer: context.prefer, companyFallback: context.companyFallback });
+    const rows = this.options({ ...context, category: want.category });
+    return chooseAccount(context.filterQuota ? context.filterQuota(rows) : rows, want, { permit: context.skipAuthorization, named: context.named, boardNamed: context.boardNamed, prefer: context.prefer, companyFallback: context.companyFallback });
   }
 }
 
