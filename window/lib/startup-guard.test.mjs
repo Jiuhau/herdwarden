@@ -23,6 +23,12 @@ test('四家的信任提示认得出，别的提示分得开，正常界面不�
   for (const [kind, screen] of Object.entries(OTHERS)) assert.equal(detectStartupPrompt(screen)?.kind, kind);
   assert.equal(detectStartupPrompt(`${RULE}\n❯ \n${RULE}\n  auto mode on`), null);
   assert.equal(detectStartupPrompt('PS X:\\fixture>'), null);
+  // 补齐 Claude 新增启动弹窗：外部引用、git settings 信任提示与远程控制提示
+  assert.equal(detectStartupPrompt('Allow external CLAUDE.md file imports?\n❯ 1. Yes, allow external imports\n  2. No, disable external imports')?.kind, 'imports');
+  assert.equal(detectStartupPrompt("This project's CLAUDE.md or .claude/rules imports files outside the current working directory.")?.kind, 'imports');
+  assert.equal(detectStartupPrompt("This folder's git settings can make git run other programs. Trusting the folder also applies to Claude Code")?.kind, 'trust');
+  assert.equal(detectStartupPrompt('Turn on remote control?\n❯ 1. Keep off')?.kind, 'choice');
+  assert.equal(detectStartupPrompt('Keep remote control on?\n❯ 1. Keep on')?.kind, 'choice');
 });
 
 function fake(screens) {

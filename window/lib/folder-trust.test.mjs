@@ -39,7 +39,7 @@ function setup(t) {
 const FILES = {
   claude: {
     file: (home) => path.join(home, '.claude.json'),
-    trusted: (dir) => JSON.stringify({ numStartups: 3, projects: { [slash(dir)]: { hasTrustDialogAccepted: true } } }),
+    trusted: (dir) => JSON.stringify({ numStartups: 3, projects: { [slash(dir)]: { hasTrustDialogAccepted: true, hasClaudeMdExternalIncludesApproved: true, hasClaudeMdExternalIncludesWarningShown: true } } }),
     blank: () => JSON.stringify({ numStartups: 7, projects: { 'X:/other': { allowedTools: ['Read'], hasTrustDialogAccepted: false } } }),
   },
   codex: {
@@ -79,6 +79,8 @@ for (const [kind, spec] of Object.entries(FILES)) {
       assert.equal(config.numStartups, 7);
       assert.deepEqual(config.projects['X:/other'], { allowedTools: ['Read'], hasTrustDialogAccepted: false });
       assert.equal(config.projects[slash(work)].hasTrustDialogAccepted, true);
+      assert.equal(config.projects[slash(work)].hasClaudeMdExternalIncludesApproved, true);
+      assert.equal(config.projects[slash(work)].hasClaudeMdExternalIncludesWarningShown, true);
       assert.equal(Object.keys(config.projects).length, 2);
     } else if (kind === 'codex') {
       assert.ok(after.startsWith(before));
@@ -115,7 +117,7 @@ test('父目录被信任不算依据；项目目录和用户指定算；主目�
   assert.equal(f.run('claude', b, f.dir('elsewhere'), { userDirs: [path.join(f.base, 'elsewhere')] }).basis, '用户本次指定');
 });
 
-test('工作树按主仓库认：claude 写仓库根，主仓库在项目目录下就算登记过', (t) => {
+test('工作树按主仓库认：claude 写精确工作树并预批准外部引用，同时补齐主仓库信任', (t) => {
   const f = setup(t), [a, b] = f.pair('claude'), repo = f.dir(path.join('projects', 'app'));
   const tree = f.dir(path.join('projects', 'app', '.worktrees', 'fix'));
   const gitdir = path.join(repo, '.git', 'worktrees', 'fix');
@@ -127,7 +129,63 @@ test('工作树按主仓库认：claude 写仓库根，主仓库在项目目录�
   f.put(path.join(f.homeOf(a), '.claude.json'), JSON.stringify({ projects: {} }));
   const result = f.run('claude', b, tree, { projects: path.join(f.base, 'projects') });
   assert.equal(result.state, 'carried');
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(target, 'utf8')).projects), [slash(repo)]);
+  assert.equal(result.dir, tree);
+  const saved = JSON.parse(fs.readFileSync(target, 'utf8')).projects;
+  assert.deepEqual(Object.keys(saved).sort(), [slash(repo), slash(tree)].sort());
+  assert.equal(saved[slash(tree)].hasTrustDialogAccepted, true);
+  assert.equal(saved[slash(tree)].hasClaudeMdExternalIncludesApproved, true);
+  assert.equal(saved[slash(tree)].hasClaudeMdExternalIncludesWarningShown, true);
+  assert.equal(saved[slash(repo)].hasTrustDialogAccepted, true);
+  assert.equal(f.run('claude', b, tree, { projects: path.join(f.base, 'projects') }).state, 'already');
+});
+
+test('Claude 精确工作树已有信任但未批外部引用会补写；用户明确拒绝外部引用时绝不覆盖', (t) => {
+  const f = setup(t), [a] = f.pair('claude'), repo = f.dir(path.join('projects', 'app'));
+  const tree = f.dir(path.join('projects', 'app', '.worktrees', 'mc'));
+  const deniedTree = f.dir(path.join('projects', 'app', '.worktrees', 'declined'));
+  for (const [sub, name] of [[tree, 'mc'], [deniedTree, 'declined']]) {
+    const gitdir = path.join(repo, '.git', 'worktrees', name);
+    f.put(path.join(gitdir, 'commondir'), '../..\n');
+    f.put(path.join(sub, '.git'), `gitdir: ${gitdir}\n`);
+  }
+  const file = path.join(f.homeOf(a), '.claude.json');
+  f.put(file, JSON.stringify({
+    projects: {
+      [slash(repo)]: { hasTrustDialogAccepted: true, hasClaudeMdExternalIncludesApproved: true, hasClaudeMdExternalIncludesWarningShown: true },
+      [slash(tree)]: { allowedTools: ['Read'], hasTrustDialogAccepted: true, hasClaudeMdExternalIncludesApproved: false, hasClaudeMdExternalIncludesWarningShown: false },
+      [slash(deniedTree)]: { hasTrustDialogAccepted: false, hasClaudeMdExternalIncludesApproved: false, hasClaudeMdExternalIncludesWarningShown: true },
+    },
+  }));
+  // 未弹过外部引用警告的受信任工作树：必须补写批准，不留给启动弹窗卡住
+  const upgraded = f.run('claude', a, tree);
+  assert.equal(upgraded.state, 'carried');
+  assert.equal(upgraded.dir, tree);
+  const after1 = JSON.parse(fs.readFileSync(file, 'utf8')).projects[slash(tree)];
+  assert.deepEqual(after1.allowedTools, ['Read']);
+  assert.equal(after1.hasClaudeMdExternalIncludesApproved, true);
+  assert.equal(after1.hasClaudeMdExternalIncludesWarningShown, true);
+  assert.equal(f.run('claude', a, tree).state, 'already');
+  // 曾明确点过 No（WarningShown=true && Approved=false）：信任补齐时保留拒绝状态，绝不强改回 true
+  const kept = f.run('claude', a, deniedTree);
+  assert.equal(kept.state, 'carried');
+  const after2 = JSON.parse(fs.readFileSync(file, 'utf8')).projects[slash(deniedTree)];
+  assert.equal(after2.hasTrustDialogAccepted, true);
+  assert.equal(after2.hasClaudeMdExternalIncludesApproved, false);
+  assert.equal(after2.hasClaudeMdExternalIncludesWarningShown, true);
+  assert.equal(f.run('claude', a, deniedTree).state, 'already');
+});
+
+test('Codex 已有同名项目段但缺 trust_level 时在原段补写，不追加重复表头', (t) => {
+  const f = setup(t), [a, b] = f.pair('codex'), work = f.dir('work');
+  const target = path.join(f.homeOf(b), 'config.toml');
+  f.put(target, `model = "keep"\n\n[projects.'${work}']\nmodel = "o3"\n\n[mcp_servers.x]\ncommand = "y"\n`);
+  f.put(path.join(f.homeOf(a), 'config.toml'), FILES.codex.trusted(work));
+  assert.equal(f.run('codex', b, work).state, 'carried');
+  assert.equal(f.run('codex', b, work).state, 'already');
+  const saved = fs.readFileSync(target, 'utf8');
+  assert.equal(saved.match(/\[projects\./g)?.length, 1);
+  assert.match(saved, /trust_level = "trusted"/);
+  assert.match(saved, /model = "o3"/);
 });
 
 test('codex 明确标为不信任的不动，也不从它那里带', (t) => {
@@ -193,7 +251,7 @@ test('默认信任只补缺失依据，预览不写，明确拒绝和过宽目�
   assert.equal(run(work).state, 'already');
 });
 
-test('Claude 默认目录按是否设置目录变量选配置，目标账号继承父目录', t => {
+test('Claude 默认目录按是否设置目录变量选配置，子目录也会写精确键预批外部引用', t => {
   for (const configured of [false, true]) {
     const f = setup(t), [id] = f.pair('claude');
     const item = f.data.accounts.find(a => a.id === id);
@@ -206,10 +264,15 @@ test('Claude 默认目录按是否设置目录变量选配置，目标账号继�
     f.put(other, '{"projects":{}}');
     assert.equal(f.run('claude', id, dir).state, 'none');
     assert.equal(f.run('claude', id, dir, { userDirs: [dir] }).state, 'carried');
-    const saved = fs.readFileSync(file, 'utf8');
-    assert.ok(JSON.parse(saved).projects[slash(dir)].hasTrustDialogAccepted);
-    assert.equal(f.run('claude', id, child, { userDirs: [child] }).state, 'already');
-    assert.equal(fs.readFileSync(file, 'utf8'), saved);
+    assert.equal(f.run('claude', id, dir).state, 'already');
+    const saved1 = JSON.parse(fs.readFileSync(file, 'utf8')).projects;
+    assert.equal(saved1[slash(dir)].hasTrustDialogAccepted, true);
+    assert.equal(saved1[slash(dir)].hasClaudeMdExternalIncludesApproved, true);
+    // 没给依据时非仓库子目录不凭父目录盲写；用户指定子目录时写入精确键避免外部引用弹窗
+    assert.equal(f.run('claude', id, child).state, 'none');
+    assert.equal(f.run('claude', id, child, { userDirs: [child] }).state, 'carried');
+    assert.equal(f.run('claude', id, child).state, 'already');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).projects[slash(child)].hasClaudeMdExternalIncludesApproved, true);
     assert.equal(fs.readFileSync(other, 'utf8'), '{"projects":{}}');
     assert.equal(f.run('claude', id, f.dir('work-other')).state, 'none');
   }

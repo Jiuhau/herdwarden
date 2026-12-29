@@ -619,6 +619,10 @@ try {
       if (!sameAnchor(anchor, reuse) || anchor.tabId !== from.tabId || (restart ? anchor.client : anchor.client !== targetKind)) throw Error('续窗身份、工作区或原标签无法核验，未补投');
       const shownCwd = raw?.cwd;
       if (!shownCwd || path.resolve(shownCwd).toLowerCase() !== path.resolve(cwd).toLowerCase()) throw Error(`续窗不在 --cwd 指定的目录：续窗 ${shownCwd}，未补投`);
+      if (restart) {
+        const trust = carryTrust({ kind: targetKind, accountId: account, dir: cwd, userDirs: flag('trust-cwd') ? [cwd] : [] });
+        log(`${describeTrust(trust)}：${trust.dir}（${account}）`);
+      }
     }
     splitAnchor = anchor;
     if (reuse && !restart) {

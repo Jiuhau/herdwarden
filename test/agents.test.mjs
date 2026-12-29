@@ -15,7 +15,7 @@ import { agentList, agentOf, agentsWith, cleanEnv, labelOf, unsupported } from '
 const REPO = path.join(import.meta.dirname, '..');
 const ALLOWED = {
   // 某一家自己的程序，只有它的适配器或那一家的流程会用到
-  'window/bin/codex-native-handoff.mjs': [11, 'Codex 共享服务的核验和投递'],
+  'window/bin/codex-native-handoff.mjs': [10, 'Codex 共享服务的核验和投递'],
   'window/bin/codex-native-title.mjs': [2, 'Codex 改名'],
   'window/bin/claude-accounts.mjs': [2, 'Claude 的几个配置目录'],
   'window/skills/handoff/scripts/agy_model.mjs': [3, 'Antigravity 的型号写法'],

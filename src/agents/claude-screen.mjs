@@ -54,14 +54,14 @@ export default {
     queueVisible: screen => /^❯\s+Press up to edit queued messages\s*$/m.test(plain(screen)) },
   interruptHint: /^[⏸⏵].*\besc to interrupt(?:\s|·|$)/i,
   startup: {
-    trust: [/Quick safety check|Trust this (?:folder|repository)\?|Do you trust the files in this folder/i, /Yes, I trust|No, exit|\bExit\b/i],
+    trust: [/Quick safety check|Trust this (?:folder|repository)\?|Do you trust the files in this folder|This folder's git settings can make git run other programs/i, /Yes, I trust|No, exit|\bExit\b|Trusting the folder/i],
     login: [/Select login method:|OAuth login expired/i],
     terms: [/Updates to Consumer Terms/i],
     permission: [/Bypass Permissions mode/i, /Yes, I accept/i],
     apikey: [/Detected a custom API key/i],
     mcp: [/New MCP servers? found/i],
-    imports: [/Allow external CLAUDE\.md file imports\?/i],
+    imports: [/Allow external CLAUDE\.md file imports\?|CLAUDE\.md or \.claude\/rules imports files outside/i],
     setup: [/Choose the text style/i],
-    choice: [/Resume from summary/i],
+    choice: [/Resume from summary|(?:Turn on|Keep) remote control\b/i],
   },
 };

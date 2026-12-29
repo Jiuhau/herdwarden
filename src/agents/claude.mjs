@@ -91,24 +91,52 @@ export default {
       const standard = !env.CLAUDE_CONFIG_DIR && fold(home) === fold(path.join(userHome, '.claude'));
       return path.join(standard ? userHome : home, '.claude.json');
     },
-    // 按仓库根查
-    byRepo: true,
+    // Claude Code 按精确 cwd 查外部 CLAUDE.md 引用批准，工作树和子目录不能只靠仓库根跳过
+    proofs: ({ cwd, repo }) => [cwd, repo],
+    writeOwn: true,
     state(home, dir, { file = path.join(home, '.claude.json'), inherit = false } = {}) {
       const projects = readJson(file)?.projects ?? {};
-      const accepted = Object.keys(projects).filter(key => projects[key]?.hasTrustDialogAccepted === true);
+      const key = slash(dir);
+      const own = projects[key];
+      const ready = own?.hasTrustDialogAccepted === true
+        && (own.hasClaudeMdExternalIncludesApproved === true || own.hasClaudeMdExternalIncludesWarningShown === true);
+      if (ready) return { trusted: true, exact: true };
+      const accepted = Object.keys(projects).filter(k => projects[k]?.hasTrustDialogAccepted === true);
       const trusted = new Set(accepted.map(fold));
       for (let at = dir; ; at = path.dirname(at)) {
-        if (trusted.has(fold(at))) return { trusted: true, exact: inherit || accepted.includes(slash(dir)) };
+        if (trusted.has(fold(at))) return { trusted: true, exact: false };
         if (!inherit || path.dirname(at) === at) return { trusted: false };
       }
     },
-    write(home, dir, { file = path.join(home, '.claude.json') } = {}) {
+    write(home, dir, { file = path.join(home, '.claude.json'), repo } = {}) {
       const key = slash(dir);
       if (!fs.existsSync(file)) throw Error('账号还没初始化');
       rewrite(file, () => {
         const config = readJson(file);
         config.projects ??= {};
-        config.projects[key] = { allowedTools: [], ...config.projects[key], hasTrustDialogAccepted: true };
+        const prev = config.projects[key];
+        // 用户曾明确拒绝外部引用（弹过警告且未批准）时，保留原选择，绝不强改回 true
+        const declined = prev?.hasClaudeMdExternalIncludesWarningShown === true
+          && prev?.hasClaudeMdExternalIncludesApproved === false;
+        config.projects[key] = {
+          allowedTools: [],
+          ...prev,
+          hasTrustDialogAccepted: true,
+          ...(declined ? {} : {
+            hasClaudeMdExternalIncludesApproved: true,
+            hasClaudeMdExternalIncludesWarningShown: true,
+          }),
+        };
+        if (repo && fold(repo) !== fold(dir)) {
+          const repoKey = slash(repo);
+          if (config.projects[repoKey]?.hasTrustDialogAccepted !== true) {
+            config.projects[repoKey] = {
+              allowedTools: [],
+              ...config.projects[repoKey],
+              hasTrustDialogAccepted: true,
+            };
+          }
+        }
         return JSON.stringify(config, null, 2);
       });
     },

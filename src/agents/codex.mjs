@@ -39,6 +39,13 @@ function incompleteCodex(text, tools, permissionDenied) {
 const TOML = `import json, sys, tomllib
 data = tomllib.loads(sys.stdin.buffer.read().decode('utf-8-sig'))
 print(json.dumps([[p, e.get('trust_level')] for p, e in data.get('projects', {}).items() if isinstance(e, dict)]))`;
+const PROJECT_HEADER = /^[ \t]*\[projects\.((?:'[^']*'|"(?:\\.|[^"\\])*"|[A-Za-z0-9_-]+))\][ \t]*(?:#.*)?$/;
+function unquoteTomlKey(raw) {
+  if (raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1);
+  if (raw.startsWith('"') && raw.endsWith('"')) { try { return JSON.parse(raw); } catch { return null; } }
+  return raw;
+}
+
 function projectsOf(text) {
   const r = spawnSync('python', ['-I', '-c', TOML], { input: text, encoding: 'utf8', windowsHide: true, timeout: 10000 });
   if (r.status !== 0) throw Error('Codex 设置解析不了');
@@ -174,9 +181,29 @@ export default {
       if (!fs.existsSync(home)) throw Error('账号还没初始化');
       rewrite(file, () => {
         const text = readText(file);
-        const key = dir.includes("'") ? JSON.stringify(dir) : `'${dir}'`;
-        const next = `${text}${!text || text.endsWith('\n') ? '' : '\n'}\n[projects.${key}]\ntrust_level = "trusted"\n`;
-        projectsOf(next); // 已经有同名表时拼出来是坏的，宁可不写
+        const hits = projectsOf(text).filter(([k]) => fold(k) === fold(dir));
+        if (hits.some(([, level]) => level !== 'trusted' && level != null)) throw Error('Codex 已明确标为不信任');
+        if (hits.some(([, level]) => level === 'trusted')) return text;
+        let next = null;
+        if (hits.length > 0) {
+          const eol = text.includes('\r\n') ? '\r\n' : '\n';
+          const lines = text.split(/\r?\n/);
+          const idx = lines.findIndex((line) => {
+            const m = PROJECT_HEADER.exec(line);
+            const parsed = m && unquoteTomlKey(m[1]);
+            return parsed != null && fold(parsed) === fold(dir);
+          });
+          if (idx >= 0) {
+            lines.splice(idx + 1, 0, 'trust_level = "trusted"');
+            next = lines.join(eol);
+          }
+        }
+        if (next === null) {
+          const key = dir.includes("'") ? JSON.stringify(dir) : `'${dir}'`;
+          next = `${text}${!text || text.endsWith('\n') ? '' : '\n'}\n[projects.${key}]\ntrust_level = "trusted"\n`;
+        }
+        const verified = projectsOf(next).filter(([k]) => fold(k) === fold(dir));
+        if (!verified.some(([, level]) => level === 'trusted')) throw Error('Codex 信任写入核验失败');
         return next;
       });
     },
