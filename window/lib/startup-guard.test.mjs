@@ -1,7 +1,7 @@
 import '../test/guarded.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { detectStartupPrompt, settleStartup, StartupBlocked } from './startup-guard.mjs';
+import { detectStartupPrompt, readScreen, settleStartup, StartupBlocked } from './startup-guard.mjs';
 import { emptyPrompt } from '../bin/dispatch-readiness.mjs';
 
 const TRUST = {
@@ -79,4 +79,11 @@ test('Claude 新窗口输入框里的灰色示例算空，打出来的同样字�
   assert.equal(emptyPrompt('claude', claude('❯ Try "fix lint errors"')), false);
   assert.equal(emptyPrompt('claude', claude('❯ 半句话')), false);
   assert.equal(emptyPrompt('claude', TRUST.claude), false);
+});
+
+test('用户往上翻着看历史时，读到的仍是底部的输入框', () => {
+  const bottom = `${RULE}\n❯ \n${RULE}\n  auto mode on`;
+  // Herdr 0.9.5 隔离实测：翻上去以后 visible 给翻到的那一段，recent 照给最底下的
+  const herdr = (...args) => ({ visible: '历史第 145 行\n历史第 146 行', recent: bottom })[args[args.indexOf('--source') + 1]];
+  assert.equal(emptyPrompt('claude', readScreen(herdr, 'w1:p1')), true);
 });

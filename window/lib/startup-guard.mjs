@@ -34,9 +34,10 @@ export const detectStartupPrompt = (screen) => {
   return PROMPTS.find((item) => item.when.every((part) => part.some((re) => re.test(text)))) ?? null;
 };
 
+// 用 recent 不用 visible，原因见 dispatch-readiness.mjs 的 visibleScreen。
 export function readScreen(herdr, paneId, { ansi = false } = {}) {
   try {
-    const out = herdr('pane', 'read', paneId, '--source', 'visible', '--lines', '40', ...(ansi ? ['--format', 'ansi'] : []));
+    const out = herdr('pane', 'read', paneId, '--source', 'recent', '--lines', '40', ...(ansi ? ['--format', 'ansi'] : []));
     return typeof out === 'string' ? out : String(out?.result?.read?.text ?? '');
   } catch { return ''; }
 }

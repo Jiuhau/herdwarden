@@ -367,7 +367,7 @@ export function verifiedCodexComposer(window, { herdr, expectedPrompt, env = pro
   if (direct.ambiguous) return refuse(direct.reason);
   if (!direct.proc && !sharedCodexTuiReady(window, pane, processes, env))
     return refuse(`${direct.reason}，共享 TUI 归属也未核实`);
-  const output = herdr('pane', 'read', window.paneId, '--source', 'visible', '--lines', '20');
+  const output = herdr('pane', 'read', window.paneId, '--source', 'recent', '--lines', '20');
   const text = typeof output === 'string' ? output : output?.result?.read?.text;
   if (!emptyCodexComposer(text) || offersInterrupt('codex', text) || offersTerminalStop(text)) return refuse('续窗未显示空闲输入框或仍有后台任务');
   const footer = String(text).trimEnd().split(/\r?\n/).slice(-8).join('\n');
