@@ -115,7 +115,7 @@ if (window.Console) window.Console.register('herdwarden', function (host) {
     init: function () { each('init'); },
     start: function () {
       each('start');
-      loadQuota();
+      loadQuota().then(function () { if (dispatch.prefetch) dispatch.prefetch(); });
       schedule();
       document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
     },
