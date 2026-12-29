@@ -183,6 +183,30 @@ test('work not done: the two buttons switch the view back and forth', async () =
   assert.doesNotMatch(element.innerHTML, /难度：难/);
 });
 
+test('the steps section defaults collapsed, keeps all rules when opened, and preserves state across refresh', async () => {
+  const listeners = {};
+  const element = { addEventListener(type, f) { listeners[type] ??= f; }, innerHTML: '' };
+  const context = { window: {}, document: { getElementById: () => element } };
+  runInNewContext(readUi('dispatch.js'), context);
+  const d = data({ skipOverride: SKIP_PLAIN });
+  const page = context.window.createDispatchView({ esc: String, formatClock: String, renderAgentIcon: () => '', isActive: () => false, apiGet: async () => d });
+  await page.load();
+  const block = () => /<details class="dispatch-steps"[^>]*>/.exec(element.innerHTML)[0];
+  assert.match(block(), /data-fold="steps"/);
+  assert.doesNotMatch(block(), /\sopen\b/);
+  assert.match(element.innerHTML, /<summary><h2>一个活派给谁<\/h2><\/summary><p class="dispatch-note">仅作说明，不发送给 AI。<\/p>/);
+  assert.equal([...element.innerHTML.match(/<div class="dispatch-flow">[\s\S]*?<\/div><\/details>/)[0].matchAll(/<li>/g)].length, 13);
+
+  listeners.toggle({ target: { open: true, getAttribute: (k) => (k === 'data-fold' ? 'steps' : null) } });
+  await page.load();
+  assert.match(block(), /\sopen\b/);
+  assert.equal([...element.innerHTML.match(/<div class="dispatch-flow">[\s\S]*?<\/div><\/details>/)[0].matchAll(/<li>/g)].length, 13);
+
+  listeners.toggle({ target: { open: false, getAttribute: (k) => (k === 'data-fold' ? 'steps' : null) } });
+  await page.load();
+  assert.doesNotMatch(block(), /\sopen\b/);
+});
+
 test('work not done: an older scheduler without rounds or difficulty shows the old table', () => {
   const v = view();
   v.open('outcome-by-difficulty');

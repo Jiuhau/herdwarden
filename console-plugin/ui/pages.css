@@ -1283,6 +1283,22 @@ pre.boxed {
 
 .dispatch-section h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--text); }
 
+.dispatch-steps > summary { display: flex; width: fit-content; align-items: center; gap: 8px; cursor: pointer; list-style: none; user-select: none; }
+
+.dispatch-steps > summary::-webkit-details-marker { display: none; }
+
+.dispatch-steps > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; color: var(--text-muted); transform: rotate(-45deg); transition: transform 0.14s ease, color 0.14s ease; flex-shrink: 0; }
+
+.dispatch-steps[open] > summary { margin-bottom: 4px; }
+
+.dispatch-steps[open] > summary::before { transform: translateY(-1.5px) rotate(45deg); }
+
+.dispatch-steps > summary:hover::before { color: var(--text); }
+
+.dispatch-steps > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--radius-sm); }
+
+.dispatch-steps > summary h2 { margin: 0; }
+
 .dispatch-note { margin: 0 0 10px; max-width: 900px; color: var(--text-muted); font-size: 12.5px; }
 
 .dispatch-flow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px; }

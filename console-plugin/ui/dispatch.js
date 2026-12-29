@@ -42,12 +42,13 @@ window.createDispatchView = function ({ esc, formatClock, showToast, apiGet, api
     function card(n, title, body) {
       return '<div class="flow-step"><div class="flow-head"><span class="flow-num">' + n + '</span><strong>' + title + '</strong></div>' + body + '</div>';
     }
-    return section('一个活派给谁', '仅作说明，不发送给 AI。',
+    return '<section class="dispatch-section"><details class="dispatch-steps" data-fold="steps"' + (state.open.has('steps') ? ' open' : '') + '><summary><h2>一个活派给谁</h2></summary>' +
+      '<p class="dispatch-note">仅作说明，不发送给 AI。</p>' +
       '<div class="dispatch-flow">' +
         card(1, 'AI 选', '<p>主窗按提示词评估难度，再照看板选定账号、模型、档位并填写理由；用户当次点名时按指定执行。</p>') +
         card(2, '程序把关', '<p class="flow-sub">不合格就退回重选</p><ul>' + rules.map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>') +
         card(3, '程序挑号', '<p>按看板逐步匹配，前一步无人可用才进入下一步。并行步骤优先快重置且用不完的账号，其余按剩余额度多、运行中任务少分配，额度未知排最后；未配置类别按默认分工。</p>') +
-      '</div>' + difficultyNote(d.difficulty));
+      '</div>' + difficultyNote(d.difficulty) + '</details></section>';
   }
 
   function difficultyNote(x) {
