@@ -736,6 +736,82 @@ html.not-in-front .refresh-badge::before {
   }
 }
 
+@media (max-width: 1000px) {
+  .status-table-head,
+  .agent-card,
+  .agent-shared-row {
+    grid-template-columns: 148px 74px minmax(242px, 1fr) 116px 108px;
+    gap: 6px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .status-table-head.no-billing,
+  .no-billing .agent-card,
+  .no-billing .agent-shared-row {
+    grid-template-columns: 164px 86px minmax(280px, 1fr);
+  }
+
+  .agent-identity {
+    gap: 6px;
+  }
+
+  .agent-icon-box {
+    width: 32px;
+    height: 32px;
+  }
+
+  .agent-icon-box img {
+    width: 19px;
+    height: 19px;
+  }
+
+  .agent-name-row {
+    flex-wrap: wrap;
+    gap: 3px 4px;
+  }
+
+  .agent-name {
+    font-size: 13.5px;
+  }
+
+  .agent-account {
+    font-size: 11px;
+    padding: 1px 5px;
+  }
+
+  .auth-pill {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .quota-cycle-row {
+    grid-template-columns: 34px 62px minmax(48px, 1fr) 82px;
+    gap: 6px;
+  }
+
+  .quota-reset {
+    font-size: 10.5px;
+  }
+
+  .quota-forecast {
+    margin-left: 40px;
+  }
+
+  .plan-badge {
+    padding: 3px 7px;
+    font-size: 11.5px;
+  }
+
+  .billing-text {
+    font-size: 12px;
+  }
+
+  .billing-text.is-date {
+    font-size: 11.5px;
+  }
+}
+
 /* ==================== Several accounts of one provider ==================== */
 .agent-account {
   min-width: 0;
@@ -1342,8 +1418,10 @@ pre.boxed {
 
 .dispatch-account .no-entry { justify-self: center; }
 
-@media (max-width: 940px) {
-  .dispatch-accounts { grid-template-columns: 40px 1fr 1fr 1.2fr; }
+@media (max-width: 1000px) {
+  .dispatch-accounts { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); }
+
+  .dispatch-account > * { min-width: 0; overflow-wrap: anywhere; }
 
   .dispatch-account .access-dispatch, .dispatch-account .no-entry { grid-column: 2 / -1; justify-self: start; }
 }
@@ -1387,6 +1465,12 @@ button.refusal-row:hover, .refusal-model.open { background: var(--surface-hover)
 .refusal-row .name { padding-left: 38px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 
 .refusal-row.head .name { padding-left: 0; color: inherit; }
+
+@media (max-width: 1000px) {
+  .refusal-row:not(.outcome-row) { grid-template-columns: minmax(256px, 2.6fr) 60px 54px minmax(42px, 1fr) 50px 72px; gap: 8px; padding: 8px 12px; }
+
+  .refusal-row:not(.outcome-row):not(.head) .name { padding-left: 26px; }
+}
 
 .refusal-row .share { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 
