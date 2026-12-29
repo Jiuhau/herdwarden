@@ -405,6 +405,14 @@ test('main windows, background tasks, and details show model and thinking effort
   assert.doesNotMatch(soloHtml, /node-note/);
   const orphanHtml = c.renderWindow({ id: 'w9:p2', role: 'orphan', hasWorkspace: true, workspace: 'solo-ws', client: 'claude', account: 'base-claude', lastParentName: '已关主窗', name: '孤儿窗', status: '空闲', session: 'sy' }, [], '', { grouped: false });
   assert.match(orphanHtml, /<div class="node-note" title="所属窗口已关闭：已关主窗">所属窗口已关闭：已关主窗<\/div>/);
+  // 卡片右侧：第一行多久前回复过，第二行上下文多大；没有数就空着，没有展开按钮的留出它的位置
+  assert.match(soloHtml, /<\/div><span class="node-side"><\/span><button type="button" class="go-btn"/);
+  assert.match(soloHtml, /<div class="node-foot no-fold">[\s\S]*<span class="node-side"><\/span><\/div>/);
+  const side = (over) => c.renderWindow({ id: 'w9:p3', role: 'standalone', client: 'claude', account: 'base-claude', name: '有数的窗', status: '运行中', session: 'sz', ...over }, [], '', {})
+    .match(/<span class="node-side">.*?<\/span>(?=<button|<\/div>)/g).map((x) => x.replace(/<[^>]*>/g, ''));
+  assert.deepEqual(side({ last: { at: Date.now() - 20_000 }, context: 323_680 }), ['刚刚', '上下文 324K']);
+  assert.deepEqual(side({ last: { at: Date.now() - 5.5 * 60_000 }, context: 1_240_000 }), ['5分钟前', '上下文 1.2M']);
+  assert.deepEqual(side({ last: { at: Date.now() - 3.5 * 3600_000 }, context: null }), ['3小时前', '']);
   // 按项目名搜索依然能搜到
   c.state.map.search = '临时';
   assert.match(tree(c), /主窗A/);

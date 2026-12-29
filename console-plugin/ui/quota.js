@@ -108,6 +108,29 @@
     return '<div class="provider-status-bar" aria-label="官方服务异常">' + chips + '</div>';
   }
 
+  // 额度条下面那一行：和上面各行同一套列，左边是标签，内容从百分比那一列起
+  function renderQuotaLine(label, html, title) {
+    return '<div class="quota-cycle-row quota-line" title="' + esc(title) + '">' +
+      '<span class="quota-label">' + esc(label) + '</span><span class="quota-line-text">' + html + '</span></div>';
+  }
+
+  // 重置前不够用才写，够用不占地方
+  function renderForecast(cycles) {
+    const short = cycles.filter(function (c) { return c.forecastText && (c.forecastTone === 'warn' || c.forecastTone === 'danger'); });
+    if (!short.length) return '';
+    const text = short.map(function (c) {
+      return '<span class="' + c.forecastTone + '">' + esc(c.label + (short.length > 1 ? ' ' : '额度 ') + c.forecastText) + '</span>';
+    }).join('，');
+    return renderQuotaLine('预计', text, short.map(function (c) { return c.label + '：' + (c.forecastTitle || c.forecastText); }).join('\n'));
+  }
+
+  function renderQuotaNote(agent) {
+    const note = agent.quotaNote;
+    if (!note) return '';
+    const last = agent.quota && agent.quota.kind === 'cycles' ? /^上次 (.+)$/.exec(note) : null;
+    return last ? renderQuotaLine('上次', esc(last[1]), note) : '<div class="quota-note" title="' + esc(note) + '">' + esc(note) + '</div>';
+  }
+
   function renderQuotaBlock(quota) {
     if (!quota) return '<div class="quota-msg">暂不可获取</div>';
     if (quota.kind === 'verify') {
@@ -123,14 +146,10 @@
       const hasBar = typeof c.percentValue === 'number';
       const fillCls = c.severity === 'danger' ? 'danger' : c.severity === 'warn' ? 'warn' : '';
       const pct = hasBar ? Math.max(0, Math.min(100, c.percentValue)) : 0;
-      const forecastTone = c.forecastTone === 'danger' ? 'danger' : c.forecastTone === 'warn' ? 'warn' : 'ok';
       const forecastTitle = c.forecastTitle || '';
       const rowTitle = forecastTitle ? ' title="' + esc(forecastTitle) + '"' : '';
       const resetHtml = c.resetText
         ? '<span class="quota-reset"' + (forecastTitle ? '' : ' title="' + esc(c.resetText) + '"') + '>' + esc(c.resetText) + '</span>'
-        : '';
-      const forecastHtml = (forecastTone === 'warn' || forecastTone === 'danger') && c.forecastText
-        ? '<span class="quota-forecast ' + forecastTone + '"' + (forecastTitle ? ' title="' + esc(forecastTitle) + '"' : '') + '>不够用</span>'
         : '';
       return '<div class="quota-cycle-row"' + rowTitle + '>' +
         '<span class="quota-label">' + esc(c.label) + '</span>' +
@@ -138,10 +157,10 @@
         '<div class="quota-track' + (hasBar ? '' : ' empty') + '">' +
           (hasBar && pct > 0 ? '<div class="quota-fill ' + fillCls + '" style="width:' + pct + '%"></div>' : '') +
         '</div>' +
-        '<div class="quota-reset-wrap">' + resetHtml + forecastHtml + '</div>' +
+        '<div class="quota-reset-wrap">' + resetHtml + '</div>' +
       '</div>';
     }).join('');
-    return '<div class="quota-cycles">' + rows + '</div>';
+    return '<div class="quota-cycles">' + rows + renderForecast(quota.cycles || []) + '</div>';
   }
 
   function renderStatusView() {
@@ -194,7 +213,7 @@
             (agent.refreshing ? '<span class="refresh-badge" title="正在刷新…">正在刷新…</span>' : '') +
           '</div>' +
           '<div class="quota-cell">' + renderQuotaBlock(agent.quota) +
-            (agent.quotaNote ? '<div class="quota-note" title="' + esc(agent.quotaNote) + '">' + esc(agent.quotaNote) + '</div>' : '') + '</div>' +
+            renderQuotaNote(agent) + '</div>' +
           (billing ? subscriptionCells(agent, records[agent.account] || {}, loading || !checked.length) : '') +
         '</div>' +
         (isExpanded

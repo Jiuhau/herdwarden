@@ -641,7 +641,7 @@ test('卡片上下内边距对称、refresh-badge 脱离文档流且停动画规
   const noteIdx = authHtml.indexOf('class="auth-note"');
   const refreshIdx = authHtml.indexOf('<span class="refresh-badge" title="正在刷新…">正在刷新…</span>');
   assert.ok(noteIdx >= 0 && refreshIdx > noteIdx, '有 authNote 时 refresh-badge 应排在其后避免重叠');
-  assert.match(html, /class="quota-note" title="上次 18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）">上次 18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）<\/div>/);
+  assert.match(html, /<div class="quota-cycle-row quota-line" title="上次 18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）"><span class="quota-label">上次<\/span><span class="quota-line-text">18:10 · 读数已过期（超长错误信息 &lt;&quot;需转义&quot;&gt;）<\/span><\/div>/);
   const quotaPart = html.slice(html.indexOf('<div class="quota-cell">'));
   assert.doesNotMatch(quotaPart, /正在刷新…/);
 
@@ -748,7 +748,7 @@ test('额度卡片标签：有 command 时单账号也显示 command；无 comma
 
 test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数不显示、Pi 保持干净', () => {
   const sameDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 20, exhaustAt: new Date(2026, 11, 23, 16, 40).getTime() }, now);
-  assert.equal(sameDay.text, '预计 16:40 用完');
+  assert.equal(sameDay.text, '今天 16:40 用完');
   assert.equal(sameDay.tone, 'warn');
   assert.match(sameDay.title, /20%\/小时/);
 
@@ -759,7 +759,9 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
   assert.deepEqual(safe, { text: '预计够用', tone: 'ok', title: '按当前速率预计可撑到重置（约 5%/小时）' });
 
   const nextDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 24, 9, 5).getTime() }, now);
-  assert.equal(nextDay.text, '预计 12-24 09:05 用完');
+  assert.equal(nextDay.text, '明天 09:05 用完');
+  const later = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 1, exhaustAt: new Date(2026, 11, 26, 9, 5).getTime() }, now);
+  assert.equal(later.text, '12-26 09:05 用完');
 
   const rowWithForecast = {
     quota: {
@@ -781,11 +783,24 @@ test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数�
   assert.equal(quotaView(agent, staleRow, null, now).cycles[0].forecastText, undefined);
 
   const html = draw([card], [{}]).html();
-  // 不够用：只显示「不够用」，完整说明在悬停提示里；无点号分隔
-  assert.match(html, /<div class="quota-cycle-row" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 4 小时<\/span><span class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">不够用<\/span><\/div>/);
-  assert.doesNotMatch(html, /预计 12:30 用完|预计够用/);
+  // 不够用：在额度条下面单独一行写哪段额度、大约什么时候用完，和上面各行同一套列；重置时间那一格不再塞字
+  assert.match(html, /<div class="quota-cycle-row" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 4 小时<\/span><\/div>/);
+  assert.match(html, /<div class="quota-cycle-row quota-line" title="5 小时：按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）"><span class="quota-label">预计<\/span><span class="quota-line-text"><span class="danger">5 小时额度 今天 12:30 用完<\/span><\/span><\/div><\/div>/);
+  assert.equal(html.match(/quota-line-text/g).length, 1);
+  assert.doesNotMatch(html, /不够用|预计够用/);
   // 够用：不显示预测文字，完整说明挂在整行悬停提示里
   assert.match(html, /<div class="quota-cycle-row" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">[\s\S]*?<div class="quota-reset-wrap"><span class="quota-reset">剩 5 天<\/span><\/div>/);
+
+  // 两段都不够用：仍是一行
+  const both = structuredClone(rowWithForecast);
+  both.quota.windows[1].forecast = { state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 25, 8, 0).getTime() };
+  const bothHtml = draw(statusCards([agent], { a: both }, { now }), [{}]).html();
+  assert.match(bothHtml, /<span class="quota-line-text"><span class="danger">5 小时 今天 12:30 用完<\/span>，<span class="warn">本周 12-25 08:00 用完<\/span><\/span>/);
+  assert.equal(bothHtml.match(/quota-line-text/g).length, 1);
+
+  // 旧读数的提示也用同一行；没有额度条时照旧整句写
+  assert.match(draw(statusCards([agent], { a: staleRow }, { now }), [{}]).html(),
+    /<\/div><div class="quota-cycle-row quota-line" title="上次 11:05 · 限流"><span class="quota-label">上次<\/span><span class="quota-line-text">11:05 · 限流<\/span><\/div><\/div>/);
 });
 
 test('官方服务状态灯渲染：全部正常或未知时不显示；仅故障时显示提示条、账号圆点与安全链接，不阻塞额度刷新', async (t) => {
