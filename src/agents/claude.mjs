@@ -147,5 +147,7 @@ export default {
     read: (r) => r.type === 'assistant' && r.message?.stop_reason === 'refusal' ? { at: Date.parse(r.timestamp), model: r.message.model } : null,
     model: (model) => SHORT[model] ?? model },
 
+  statusPage: { url: 'https://status.claude.com/api/v2/status.json', pageUrl: 'https://status.claude.com/', format: 'statuspage', label: 'Anthropic' },
+
   window,
 };

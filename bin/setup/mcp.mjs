@@ -14,18 +14,20 @@ const mcpOf = (client) => agentOf(client).mcp;
 // 有官方命令的几家：参数怎么写在各自的适配器里
 const add = (client) => mcpOf(client).add(NAME, SCRIPT), remove = (client) => mcpOf(client).remove(NAME);
 
-/** 这个账号的登记写在哪个文件、能不能用官方命令、命令要带什么环境。 */
+/** 这个账号的登记写在哪个文件、能不能用官方命令、命令要带什么环境。没有 mcp 能力的客户端只算环境变量。 */
 export function target(client, home, { userHome, env }) {
-  const own = mcpOf(client), standard = same(home, path.join(userHome, agentOf(client).setup.home));
-  const file = own.file(home, { standard, userHome });
+  const agent = agentOf(client), own = agent.mcp, setup = agent.setup;
+  const standard = Boolean(setup?.home) && same(home, path.join(userHome, setup.home));
+  const file = typeof own?.file === 'function' ? path.normalize(own.file(home, { standard, userHome })) : null;
+  const homeEnv = own?.homeEnv ?? setup?.capabilities?.homeEnv;
   const childEnv = { ...env };
-  if (own.homeEnv) {
-    // 默认目录不带变量：Claude 带了会换一处读自己的设置
-    for (const key of Object.keys(childEnv)) if (key.toUpperCase() === own.homeEnv) delete childEnv[key];
-    if (!standard) childEnv[own.homeEnv] = path.normalize(home);
+  if (homeEnv) {
+    // 默认目录不带变量：设置了可能会让客户端换一处读自己的设置
+    for (const key of Object.keys(childEnv)) if (key.toUpperCase() === homeEnv.toUpperCase()) delete childEnv[key];
+    if (!standard) childEnv[homeEnv] = path.normalize(home);
   }
-  const official = Boolean(own.add) && (standard || !own.commandOnlyDefault);
-  return { file: path.normalize(file), env: childEnv, official };
+  const official = Boolean(own?.add) && (standard || !own.commandOnlyDefault);
+  return { file, env: childEnv, official };
 }
 
 // BOM 留着，写回去还在

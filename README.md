@@ -1,6 +1,6 @@
 # Herdwarden
 
-Windows 上的 Herdr 多智能体协作工具，提供写操作保护、任务调度、窗口交接与账号额度管理。
+**Windows 多 CLI 真实订阅调度器**：看板按额度路由、撞限跨家自动接力、上下文到线自动续窗、Herdr 防误操作网关、撞限预测与官方状态灯。
 
 ![MIT License](https://img.shields.io/badge/License-MIT-green)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
@@ -17,10 +17,11 @@ Windows 上的 Herdr 多智能体协作工具，提供写操作保护、任务�
 
 | 功能 | 作用 |
 | --- | --- |
-| Herdr 写操作网关 | 默认拒绝受控写操作，防止误关面板、误发输入或停止 Herdr。 |
-| 后台调度与隔离 | 按账号分配任务，在独立会话中执行并记录结果。 |
-| 窗口生命周期与交接 | 创建、命名和关闭窗口，支持用户接管及上下文接近上限时的会话交接。 |
-| 多账号额度与选择 | 跟踪剩余额度和重置时间，按配置选择账号。 |
+| 看板按额度路由 | 在调度看板按任务类型编排客户端与账号顺序，结合实时剩余额度自动选号。 |
+| 撞限跨家自动接力 | 账号额度耗尽或限流时按看板顺位无缝接力到其他可用账号或厂商，减少任务中断。 |
+| 上下文到线自动续窗 | 接近上下文上限时自动交接并续开新窗口，保持长任务连续推进。 |
+| Herdr 防误操作网关 | 默认拒绝受控写操作，防止误关面板、误发输入或停止 Herdr。 |
+| 撞限预测与官方状态灯 | 按近期消耗速率估算预计耗尽时间（或确认可撑到重置），并轻量轮询服务商公开状态页以区分官方故障与本机线路问题。 |
 
 ## 配套项目
 
@@ -43,6 +44,18 @@ Windows 上的 Herdr 多智能体协作工具，提供写操作保护、任务�
 Windows 10/11、Node.js 24.2+、原版 Herdr（已验证 0.9.5）及至少一个已登录的受支持客户端。尚未在全新系统上验证。
 
 后台调度和打包需要 Python 3.11+。Claude 的调度、开窗和额度查询需要 PowerShell 7。源码打包需要 Git，Bash 启动脚本需要 Git Bash。
+
+### 一行快速安装（可选）
+
+引导脚本仅通过 HTTPS 从 `github.com/Jiuhau/herdwarden` 下载发布包，强制校验 SHA-256 后解压运行 `scripts/install.mjs`。建议先使用 `-DryRun` 预览。
+
+```powershell
+# 预览（不下载、不安装）
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Jiuhau/herdwarden/main/scripts/bootstrap.ps1'))) -DryRun
+
+# 安装最新版（或追加 -Version v<版本> 指定版本）
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Jiuhau/herdwarden/main/scripts/bootstrap.ps1')))
+```
 
 ### 下载与校验
 

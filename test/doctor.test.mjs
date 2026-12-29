@@ -92,6 +92,26 @@ test('样样都不对的时候一样样指出来', (t) => {
   assert.match(look(m).checks.find((x) => x.name === '账号名单').text, /同一份/);
 });
 
+test('Pi 已在 PATH 且已登记时，registered 分组不报空值错误', (t) => {
+  const m = packaged(t), made = m.release();
+  npmClient(m.bin, 'pi');
+  m.ok(made.dir, 'install');
+  const agents = path.join(m.user, '.agents');
+  write(path.join(agents, 'agents-registry.json'), {
+    schema: 1,
+    clients: [{ id: 'pi', label: 'Pi', capabilities: { dispatch: true }, models: [], modelSource: 'static' }],
+    accounts: [{
+      id: 'demo-pi', client: 'pi', label: 'Pi', command: 'pi',
+      home: m.at('pi').replaceAll('\\', '/'),
+      route: 'direct', quotaSource: 'pi-auth-check', dispatch: 'named',
+    }],
+  });
+  const out = look(m);
+  const broken = out.checks.filter((x) => x.id === 'registered' && x.state === 'bad');
+  assert.deepEqual(broken, []);
+  assert.ok(!out.checks.some((x) => x.name === '派活工具 · demo-pi'));
+});
+
 test('在跑的旧版报出来；页面和程序不是同一版、是手工放的，也报', async (t) => {
   const m = packaged(t);
   m.commit({ 'scheduler/agent-control.mjs': "console.log('up'); setInterval(() => {}, 1000);\n" });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
-import { Quota, cardsFor, pendingAccounts, quotaNote, quotaView, readAccounts, statusCards } from '../app/quota.mjs';
+import { Quota, cardsFor, formatForecast, pendingAccounts, quotaNote, quotaView, readAccounts, statusCards } from '../app/quota.mjs';
 import { loadSettings } from '../app/settings.mjs';
 import { sandbox } from './helpers.mjs';
 import { fakeHost, readUi } from './pages.mjs';
@@ -237,8 +237,10 @@ async function timed(t) {
     return { source: 'fixture', observedAt: Date.now(),
       windows: [{ key: 'five_hour', label: '5 小时', state: 'known', remainingPercent: 40, resetsAt: null }] };
   } });
-  const q = new Quota(settings, { collector: (_settings, _ids, fresh) =>
-    refreshQuotas({}, [], { ...reads(Date.now()), fresh }) });
+  const q = new Quota(settings, {
+    providerStatus: { snapshot: () => [], refresh: async () => [] },
+    collector: (_settings, _ids, fresh) => refreshQuotas({}, [], { ...reads(Date.now()), fresh }),
+  });
   t.after(() => q.close());
   const advance = ms => t.mock.timers.setTime(Date.now() + ms);
   const poll = async () => { q.wake(); await q.running; };
@@ -742,4 +744,83 @@ test('额度卡片标签：有 command 时单账号也显示 command；无 comma
   assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Codex">Codex<\/span><span class="agent-account" title="demo-x">demo-x<\/span><\/div>/);
   assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Kimi">Kimi<\/span><span class="agent-account" title="demo-k">demo-k<\/span><\/div>/);
   assert.match(html, /<div class="agent-name-row"><span class="agent-name" title="Pi">Pi<\/span><span class="agent-account" title="pi">pi<\/span><\/div><div class="agent-sub"><span title="Google AI Ultra">Google AI Ultra<\/span><\/div>/);
+});
+
+test('撞限预测格式化与渲染：将撞限、可撑到重置、旧读数不显示、Pi 保持干净', () => {
+  const sameDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 20, exhaustAt: new Date(2026, 11, 23, 16, 40).getTime() }, now);
+  assert.equal(sameDay.text, '按当前速率约 16:40 耗尽');
+  assert.equal(sameDay.tone, 'warn');
+  assert.match(sameDay.title, /20%\/小时/);
+
+  const soon = formatForecast({ state: 'will_exhaust', tone: 'danger', ratePerHour: 50, exhaustAt: now.getTime() + 20 * 60_000 }, now);
+  assert.equal(soon.tone, 'danger');
+
+  const safe = formatForecast({ state: 'lasts_until_reset', tone: 'ok', ratePerHour: 5 }, now);
+  assert.deepEqual(safe, { text: '预计可撑到重置', tone: 'ok', title: '按当前速率预计可撑到重置（约 5%/小时）' });
+
+  const nextDay = formatForecast({ state: 'will_exhaust', tone: 'warn', ratePerHour: 2, exhaustAt: new Date(2026, 11, 24, 9, 5).getTime() }, now);
+  assert.equal(nextDay.text, '按当前速率约 12-24 09:05 耗尽');
+
+  const rowWithForecast = {
+    quota: {
+      status: 'ok',
+      source: 'claude-oauth-usage',
+      observedAt: now.getTime(),
+      windows: [
+        { ...window('5 小时', now.getTime() + 4 * 3600_000, 40), forecast: { state: 'will_exhaust', tone: 'danger', ratePerHour: 45, exhaustAt: now.getTime() + 30 * 60_000 } },
+        { ...window('本周', now.getTime() + 5 * 86400_000, 80), forecast: { state: 'lasts_until_reset', tone: 'ok', ratePerHour: 1.2 } },
+      ],
+    },
+  };
+  const card = statusCards([agent], { a: rowWithForecast }, { now })[0];
+  assert.equal(card.quota.cycles[0].forecastTone, 'danger');
+  assert.equal(card.quota.cycles[1].forecastText, '预计可撑到重置');
+
+  // 旧读数（status !== ok）即使带 forecast 也不展示预测
+  const staleRow = failed([{ ...window('5 小时', now.getTime() + 4 * 3600_000, 40), forecast: { state: 'will_exhaust', tone: 'danger', ratePerHour: 45, exhaustAt: now.getTime() + 30 * 60_000 } }]);
+  assert.equal(quotaView(agent, staleRow, null, now).cycles[0].forecastText, undefined);
+
+  const html = draw([card], [{}]).html();
+  assert.match(html, /class="quota-forecast danger" title="按当前速率约 12:30 耗尽（剩 30 分钟，约 45%\/小时）">按当前速率约 12:30 耗尽<\/div>/);
+  assert.match(html, /class="quota-forecast ok" title="按当前速率预计可撑到重置（约 1\.2%\/小时）">预计可撑到重置<\/div>/);
+});
+
+test('官方服务状态灯渲染：绿黄红圆点、官方状态页链接与 XSS 拦截，不阻塞额度刷新', async (t) => {
+  const { settings } = await panel(t);
+  let statusCalls = 0;
+  let releaseStatus;
+  const mockStatus = {
+    snapshot: () => [
+      { tool: 'claude', label: 'Anthropic', level: 'ok', text: '正常', description: 'All good', pageUrl: 'https://status.claude.com/', checkedAt: now.getTime() },
+      { tool: 'codex', label: 'OpenAI', level: 'degraded', text: '部分降级', description: 'Slow <script>', pageUrl: 'https://status.openai.com/', checkedAt: now.getTime() },
+      { tool: 'kimi', label: 'Kimi', level: 'outage', text: '服务中断', description: 'Down', pageUrl: 'javascript:alert(1)', checkedAt: now.getTime() },
+    ],
+    refresh: () => {
+      statusCalls++;
+      return new Promise((resolve) => { releaseStatus = resolve; });
+    },
+  };
+  const q = new Quota(settings, { collector: async () => ({}), providerStatus: mockStatus });
+  t.after(() => q.close());
+  // 即使状态页请求一直未完成，额度刷新也能立刻完成
+  await q.refresh();
+  assert.equal(statusCalls, 1);
+  const snap = q.snapshot();
+  assert.equal(snap.providerStatus.length, 3);
+  releaseStatus([]);
+
+  const windowObj = {};
+  const view = { addEventListener() {}, innerHTML: '' };
+  runInNewContext(readUi('quota.js'), { window: windowObj });
+  const ui = windowObj.HerdrPages.quota(fakeHost({ view: () => view }, { page: 'status' }));
+  ui.onState(snap);
+  ui.afterState();
+  const html = view.innerHTML;
+  assert.match(html, /class="provider-status-bar"/);
+  assert.match(html, /class="provider-chip ok" href="https:\/\/status\.claude\.com\/"/);
+  assert.match(html, /class="provider-chip degraded" href="https:\/\/status\.openai\.com\/"/);
+  assert.match(html, /Slow &lt;script&gt;/);
+  assert.doesNotMatch(html, /javascript:alert/);
+  assert.match(html, /<span class="provider-chip outage" title="/);
+  assert.match(html, /class="provider-dot outage"/);
 });

@@ -223,5 +223,7 @@ export default {
     whole: true,
   },
 
+  statusPage: { url: 'https://status.openai.com/api/v2/status.json', pageUrl: 'https://status.openai.com/', format: 'statuspage', label: 'OpenAI' },
+
   window,
 };

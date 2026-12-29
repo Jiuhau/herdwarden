@@ -3,6 +3,7 @@ import { agentOf } from '../../src/agents/index.mjs';
 import { readStatusline } from '../../src/statusline-quota.mjs';
 import { quotaObserver } from './events.mjs';
 import { RATE_LIMIT_MS, failureOf } from './failure.mjs';
+import { recordSamples } from './forecast.mjs';
 import { capture } from './process.mjs';
 import { sources } from './sources/index.mjs';
 import { readAppServer } from './sources/codex.mjs';
@@ -237,7 +238,10 @@ export async function refreshQuotas(config, ledger, {
     };
     let link = null, previousLogin, checkedWithQuota = false, readFailure = null, proofAt = null, needsLoginDetails = false;
     await (async () => {
-      if (local) return save(account.id, { entry: local });
+      if (local) return save(account.id, ({ state }) => {
+        const samples = recordSamples(state?.samples, local, clock());
+        return { entry: local, ...(samples !== state?.samples ? { state: { samples } } : {}) };
+      });
       if (blocked && !source.worksOffline) return;
       if (usable()) return;
       await withLock(paths.directory, 'quota:' + account.id, async () => {
@@ -277,17 +281,22 @@ export async function refreshQuotas(config, ledger, {
           : limit ? at + (limit.retryAfterMs ?? RATE_LIMIT_MS) : 0;
         const bundled = checkedWithQuota ? { ...bundledLogin, checkedAt: at } : null;
         const entry = failed ? withLast(result.entry, previous, failure) : result.entry;
-        await save(account.id, ({ state }) => ({ entry: withoutSignedOutLast(entry, bundled ?? state?.login), state: {
-          ...(failed ? {} : { officialAt: result.entry.observedAt }),
-          key: localRun && !dispatching ? readingKey(config, account, ledger) : key,
-          attemptedAt: at, failures, dispatch: result.dispatch, transient: Boolean(reading?.transient), limitedUntil,
-          failure: failure ? { kind: failure.kind, ...(failure.status ? { status: failure.status } : {}),
-            ...(failure.commandLine ? { commandLine: failure.commandLine } : {}), at } : undefined,
-          retryAt: !failures ? 0 : limitedUntil > at ? limitedUntil
-            : at + RETRY_MS[Math.min(failures, RETRY_MS.length) - 1],
-          ...(bundled ? { login: bundled, loginCheck: { at, files } }
-            : proof ? { login: proofOfLogin(state?.login, result.entry.source, at), loginCheck: { at, files } } : {})
-        } }));
+        await save(account.id, ({ state }) => {
+          const clearedOut = failure?.kind === 'signed_out' || (bundled?.auth === 'out' && bundled.checkedAt >= (entry?.observedAt ?? 0));
+          const samples = clearedOut ? undefined : !failed && result.entry.status === 'ok' ? recordSamples(state?.samples, result.entry, at) : state?.samples;
+          return { entry: withoutSignedOutLast(entry, bundled ?? state?.login), state: {
+            ...(failed ? {} : { officialAt: result.entry.observedAt }),
+            ...(clearedOut ? { samples: undefined } : samples !== undefined && samples !== state?.samples ? { samples } : {}),
+            key: localRun && !dispatching ? readingKey(config, account, ledger) : key,
+            attemptedAt: at, failures, dispatch: result.dispatch, transient: Boolean(reading?.transient), limitedUntil,
+            failure: failure ? { kind: failure.kind, ...(failure.status ? { status: failure.status } : {}),
+              ...(failure.commandLine ? { commandLine: failure.commandLine } : {}), at } : undefined,
+            retryAt: !failures ? 0 : limitedUntil > at ? limitedUntil
+              : at + RETRY_MS[Math.min(failures, RETRY_MS.length) - 1],
+            ...(bundled ? { login: bundled, loginCheck: { at, files } }
+              : proof ? { login: proofOfLogin(state?.login, result.entry.source, at), loginCheck: { at, files } } : {})
+          } };
+        });
       }, { waitMs: Math.max(1, deadline - Date.now()), satisfied: usable });
     })();
     const now = clock();

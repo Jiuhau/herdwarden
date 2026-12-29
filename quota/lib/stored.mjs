@@ -1,14 +1,16 @@
 import { statSync } from 'node:fs';
 import { mergeQuotaAccounts } from './accounts.mjs';
 import { expiredAgeMs, modifiedAt, outdatedLogin, readingKey } from './evidence.mjs';
+import { attachForecasts } from './forecast.mjs';
 import { sources } from './sources/index.mjs';
 import { readLedger, readPool } from './state.mjs';
 import { readAccountsFile } from './store.mjs';
 import { exhaustionFromLedger } from './windows.mjs';
 
 /** Last committed results for the display. Reading them never takes a lock. */
-export function storedQuotaRows(paths) {
-  return rowsFrom(readAccountsFile(paths.quotaLatest), readAccountsFile(paths.quotaState));
+export function storedQuotaRows(paths, now = Date.now()) {
+  const states = readAccountsFile(paths.quotaState);
+  return rowsFrom(readAccountsFile(paths.quotaLatest), states, (id, quota) => attachForecasts(quota, states?.[id]?.samples, now));
 }
 
 function rowsFrom(latest = null, states = null, view = (_id, quota) => quota) {
@@ -77,7 +79,10 @@ export function createStoredQuotaReader() {
     } catch { /* Retain the last usable history, and retry the new file on the next read. */ }
     const accounts = pool && ledgerCache
       ? new Map(mergeQuotaAccounts(pool.accounts, registry, paths.directory).map(account => [account.id, account])) : new Map();
-    return rowsFrom(latest, states, (id, quota) => displayReading(quota, accounts.get(id), states?.[id],
-      { config: pool, ledger: ledgerCache?.ledger, refresh, now }));
+    return rowsFrom(latest, states, (id, quota) => {
+      const state = states?.[id];
+      const shown = displayReading(quota, accounts.get(id), state, { config: pool, ledger: ledgerCache?.ledger, refresh, now });
+      return attachForecasts(shown, state?.samples, now);
+    });
   };
 }

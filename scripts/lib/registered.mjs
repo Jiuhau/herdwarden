@@ -20,9 +20,10 @@ export function readRoster(home) {
 export function registrations(home, install) {
   const seen = new Set(), out = [];
   for (const account of readRoster(home)?.accounts ?? []) {
+    if (!account || typeof account !== 'object') continue;
     if (typeof agentOf(account.client).mcp?.file !== 'function' || typeof account.home !== 'string') continue;
     const { file } = place(account.client, account.home, { userHome: os.homedir(), env: process.env });
-    if (seen.has(file.toLowerCase())) continue;
+    if (!file || seen.has(file.toLowerCase())) continue;
     seen.add(file.toLowerCase());
     let now;
     try { now = current(file); } catch { now = undefined; }
